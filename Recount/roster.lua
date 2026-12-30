@@ -4,37 +4,30 @@ local revision = tonumber(string.sub("$Revision: 1123 $", 12, -3))
 local Recount = _G.Recount
 if Recount.Version < revision then Recount.Version = revision end
 
-local GetNumRaidMembers = GetNumRaidMembers
-local GetNumPartyMembers = GetNumPartyMembers
+local GetNumGroupMembers = GetNumGroupMembers
+local GetNumSubgroupMembers = GetNumSubgroupMembers
+local IsInRaid = IsInRaid
 local UnitAffectingCombat = UnitAffectingCombat
 local UnitExists = UnitExists
 local UnitName = UnitName
 local UnitGUID = UnitGUID
 
+function Recount:GetGroupUnits()
+	if IsInRaid() then
+		return "raid", "raidpet", GetNumGroupMembers()
+	end
+	return "party", "partypet", GetNumSubgroupMembers()
+end
+
 function Recount:CheckPartyCombatWithPets()
-
-	if GetNumRaidMembers() > 0 then
-		for i = 1, GetNumRaidMembers() , 1 do -- GetNumRaidMembers() per arrowmaster, raid40 can be set even if there are fewer than 40 people in raid. <- Tested this and this is incorrect.
-			if UnitAffectingCombat("raid"..i) then
-				return true
-			end
-			if UnitAffectingCombat("raidpet"..i) then
-				return true
-			end
-		end
-	end
-	
-	for i = 1, GetNumPartyMembers(), 1 do -- If arrow is correct this is not the case and we are good to use GetNumPartyMembers()
-
-		if UnitAffectingCombat("party"..i) then
-			return true
-		end
-		if UnitAffectingCombat("partypet"..i) then
+	local unit, pet, count = Recount:GetGroupUnits()
+	for i = 1, count do
+		if UnitAffectingCombat(unit..i) or UnitAffectingCombat(pet..i) then
 			return true
 		end
 	end
-	
-	if UnitAffectingCombat("player") then
+
+	if UnitAffectingCombat("player") or UnitAffectingCombat("pet") then
 		return true
 	end
 
@@ -42,13 +35,11 @@ function Recount:CheckPartyCombatWithPets()
 end
 
 function Recount:GetUnitIDFromName(name)
-
-	local realm = name:match("-(.-)")
+	local shortName, realm = name:match("^([^-]+)%-(.+)$")
 	if realm then
---		Recount:DPrint("Found cross-realm: " ..name .. " on realm ".. name:match("-(.-)"))
-		name = name:match("(.-)-") -- strip the realm part for this function
+		return Recount:GetPetPrefixUnit(shortName, realm)
 	end
-	if UnitExists(name) then -- Elsia: Speed boost, yay.
+	if UnitExists(name) then
 		--Recount:Print(name)
 		return name
 	else
@@ -70,19 +61,11 @@ function Recount:GetPetPrefixUnit(name, realm)
 		return "player"
 	end
 
-	if GetNumRaidMembers() > 0 then
-		for i = 1, GetNumRaidMembers(), 1 do -- GetNumRaidMembers() per arrowmaster, raid40 can be set even if there are fewer than 40 people in raid.
-			local unitname, unitrealm = UnitName("raid"..i)
-			if unitname == name and unitrealm == realm then
-				return "raid"..i
-			end
-		end
-	elseif GetNumPartyMembers() > 0 then
-		for i = 1, GetNumPartyMembers(), 1 do -- GetNumRaidMembers() per arrowmaster, raid40 can be set even if there are fewer than 40 people in raid.
-			local unitname, unitrealm = UnitName("party"..i)
-			if unitname == name and unitrealm == realm then
-				return "party"..i
-			end
+	local unit, _, count = Recount:GetGroupUnits()
+	for i = 1, count do
+		local unitname, unitrealm = UnitName(unit..i)
+		if unitname == name and (unitrealm or "") == (realm or "") then
+			return unit..i
 		end
 	end
 	return nil
@@ -94,18 +77,12 @@ function Recount:FindTargetedUnit(name)
 		return name
 	end
 
-	for i = 1, GetNumRaidMembers(), 1 do -- GetNumRaidMembers()
-		if UnitName("raid"..i) ~= nil and name==UnitName("raid"..i.."target") then
-			return "raid"..i.."target"
-		elseif UnitName("raidpet"..i.."target") ~= nil and name==UnitName("raidpet"..i.."target") then
-			return "raidpet"..i.."target"
-		end
-	end
-	for i = 1, GetNumPartyMembers(), 1 do -- If arrow is correct this is not the case and we are good to use GetNumPartyMembers()
-		if UnitName("party"..i) ~= nil and name==UnitName("party"..i.."target") then
-			return "party"..i.."target"
-		elseif UnitName("partypet"..i) ~= nil and name==UnitName("partypet"..i.."target") then
-			return "partypet"..i.."target"
+	local unit, pet, count = Recount:GetGroupUnits()
+	for i = 1, count do
+		if name == UnitName(unit..i.."target") then
+			return unit..i.."target"
+		elseif name == UnitName(pet..i.."target") then
+			return pet..i.."target"
 		end
 	end
 	
@@ -117,36 +94,18 @@ function Recount:FindTargetedUnit(name)
 end
 
 function Recount:FindOwnerPetFromGUID(petName,petGUID)
-	local ownerName
-	local ownerGUID
-	local ownerRealm
-
-	for i = 1, GetNumRaidMembers(), 1 do 
-		if petGUID == UnitGUID("raidpet"..i) then
-			ownerName, ownerRealm = UnitName("raid"..i)
-			if ownerRealm then
-				ownerName = ownerName .. "-" .. ownerRealm
+	if not petGUID or petGUID == "" then return end
+	if petGUID == UnitGUID("pet") then
+		return UnitName("player"), UnitGUID("player")
+	end
+	local unit, pet, count = Recount:GetGroupUnits()
+	for i = 1, count do
+		if petGUID == UnitGUID(pet..i) then
+			local name, realm = UnitName(unit..i)
+			if name and realm and realm ~= "" then
+				name = name .. "-" .. realm
 			end
-			ownerGUID = UnitGUID("raid"..i)
-			return ownerName, ownerGUID
+			return name, UnitGUID(unit..i)
 		end
 	end
-	for i = 1, GetNumPartyMembers(), 1 do 
-		if petGUID == UnitGUID("partypet"..i) then
-			ownerName, ownerRealm = UnitName("party"..i)
-			if ownerRealm then
-				ownerName = ownerName .. "-" .. ownerRealm
-			end
-			ownerGUID = UnitGUID("party"..i)
-			return ownerName, ownerGUID
-		end
-	end
-
-	if petGUID==UnitGUID("pet") then
-			ownerName = UnitName("player")
-			ownerGUID = UnitGUID("player")
-		return ownerName, ownerGUID
-	end
-	
-	return nil, nil
 end

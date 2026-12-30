@@ -435,9 +435,14 @@ function Recount:WrapFontString(fontstring,maxwidth)
 	local Returning=""
 	local Temp,NextWhite
 	
-	while fontstring:GetStringWidth()>maxwidth do		
+	while Text and #Text > 0 and fontstring:GetStringWidth()>maxwidth do
 		Temp=string.reverse(Text)
 		_,NextWhite=string.find(Temp,"( +)")
+		if not NextWhite then
+			local first = string.find(Text, "[\001-\127\194-\244][\128-\191]*$")
+			if not first then break end
+			NextWhite = #Text - first + 1
+		end
 		
 		Returning=string.sub(Text,string.len(Text)-NextWhite+1,string.len(Text))..Returning
 		Text=string.sub(Text, 1, string.len(Text)-NextWhite)
@@ -1956,12 +1961,12 @@ function Recount:CreateDetailWindow()
 end
 
 function me:DetermineDeathFilters()
-	Recount.db.profile.FilterDeathType.DAMAGE=Recount.DetailWindow.DeathMode.Damage:GetChecked()==1
-	Recount.db.profile.FilterDeathType.HEAL=Recount.DetailWindow.DeathMode.Heal:GetChecked()==1
-	Recount.db.profile.FilterDeathType.MISC=Recount.DetailWindow.DeathMode.Misc:GetChecked()==1
+	Recount.db.profile.FilterDeathType.DAMAGE=not not Recount.DetailWindow.DeathMode.Damage:GetChecked()
+	Recount.db.profile.FilterDeathType.HEAL=not not Recount.DetailWindow.DeathMode.Heal:GetChecked()
+	Recount.db.profile.FilterDeathType.MISC=not not Recount.DetailWindow.DeathMode.Misc:GetChecked()
 
-	Recount.db.profile.FilterDeathIncoming[true]=Recount.DetailWindow.DeathMode.Incoming:GetChecked()==1
-	Recount.db.profile.FilterDeathIncoming[false]=Recount.DetailWindow.DeathMode.Outgoing:GetChecked()==1
+	Recount.db.profile.FilterDeathIncoming[true]=not not Recount.DetailWindow.DeathMode.Incoming:GetChecked()
+	Recount.db.profile.FilterDeathIncoming[false]=not not Recount.DetailWindow.DeathMode.Outgoing:GetChecked()
 
 	me:FilterDeathData(Recount.db.profile.FilterDeathType,Recount.db.profile.FilterDeathIncoming)
 	me:RefreshDeathLogDetails()
@@ -1978,8 +1983,18 @@ function me:ConfigureDeathCheckbox(check)
 	check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight")
 end
 
-function Recount:ReportDetail(amount,loc,loc2)
-	if Recount.DetailWindow.SummaryEnabled then
+function Recount:ReportDetail(amount,loc,loc2,channel)
+	loc, loc2 = self:ReportDestination(loc, loc2, channel)
+	if not loc then return false end
+	local window = Recount.DetailWindow
+	local selected = Recount.MainWindow.Selected
+	local owner = selected and Recount.db2.combatants[selected]
+	if not window or not window:IsVisible() or not owner or not owner.Fights or not owner.Fights[Recount.db.profile.CurDataSet] then
+		self:Print(L["No data to report."])
+		return false
+	end
+	if window.SummaryEnabled then
+		if window.SummaryTitle ~= L["Summary Report for"].." "..selected then return false end
 		if Recount.DetailWindow.SummaryMode.Selected and Recount.DetailWindow.SummaryMode.Selected.Report then
 			Recount.DetailWindow.SummaryMode.Selected:Report(loc,loc2)
 		else
@@ -1990,6 +2005,7 @@ function Recount:ReportDetail(amount,loc,loc2)
 
 	if Recount.DetailWindow.PieMode:IsVisible() then
 		local UpperTable=Recount.DetailWindow.PieMode.UpperTable
+		if window.ForWho ~= selected or not UpperTable or not UpperTable[1] then return false end
 		local Entry
 		
 		if not Recount.DetailWindow.Locked then
@@ -2005,6 +2021,7 @@ function Recount:ReportDetail(amount,loc,loc2)
 			end
 		else
 			local LowerTable=Recount.DetailWindow.PieMode.LowerTable
+			if not LowerTable or not LowerTable[1] or not UpperTable[Recount.DetailWindow.PieMode.Selected] then return false end
 			local Min,Avg, Max, Count
 			local Labels=Recount.DetailWindow.PieMode.BotRowLabels
 			Min=Labels.Min:GetText()
@@ -2041,6 +2058,7 @@ function Recount:ReportDetail(amount,loc,loc2)
 			end
 		end
 	elseif Recount.DetailWindow.DeathMode:IsVisible() then
+		if window.DeathMode.WhosDeaths ~= selected or not window.DeathMode.Data then return false end
 		if Recount.DetailWindow.DeathMode.SelectedNum and Recount.DetailWindow.DeathMode.Data[Recount.DetailWindow.DeathMode.SelectedNum] then
 			local DeathData=Recount.DetailWindow.DeathMode.Data[Recount.DetailWindow.DeathMode.SelectedNum]
 			local MsgTimes=Recount.DetailWindow.DeathMode.FilteredData.MessageTimes

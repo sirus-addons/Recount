@@ -46,7 +46,7 @@ function Recount:AddRes(source, victim, ability,srcGUID,srcFlags, dstGUID,dstFla
 	srcRetention = Recount.srcRetention
 	if srcRetention then
 		if not dbCombatants[source] then
-			Recount:AddCombatant(source, nil, srcGUID,srcFlags)
+			Recount:AddCombatant(source, sourceowner, srcGUID, srcFlags, sourceownerID)
 		end
 
 	
@@ -54,6 +54,7 @@ function Recount:AddRes(source, victim, ability,srcGUID,srcFlags, dstGUID,dstFla
 	   if sourceData then
 
 	      Recount:SetActive(sourceData)
+	      sourceData.LastFightIn=Recount.db2.FightNum
 
 	      Recount:AddAmount(sourceData,"Ressed",1)
 	      Recount:AddTableDataSum(sourceData,"RessedWho",victim,ability,1)

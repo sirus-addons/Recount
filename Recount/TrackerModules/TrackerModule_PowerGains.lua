@@ -53,11 +53,12 @@ local PowerTypeName = { -- Elsia: Do NOT localize this, it breaks functionality!
 	[POWERTYPE_HAPPINESS] = "Happiness",
 	[POWERTYPE_RUNES] = "Runes",
 	[POWERTYPE_RUNIC_POWER] = "Runic Power",	
+	[SPELL_POWER_CHI] = "Chi",
 }
 
 function Recount:SpellEnergize(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, amount, powerType)
 
-	Recount:AddGain(dstName, srcName, spellName, amount, PowerTypeName[powerType], dstGUID, dstFlags, srcGUID, srcFlags, spellId)
+	Recount:AddGain(dstName, srcName, spellName, amount, PowerTypeName[powerType], dstGUID, dstFlags, srcGUID, srcFlags, spellId, Recount.dstRetention)
 end
 
 function Recount:SpellLeech(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, amount, powerType, extraAmount)
@@ -65,7 +66,8 @@ function Recount:SpellLeech(timestamp, eventtype, srcGUID, srcName, srcFlags, ds
 end
 
 local DataAmount, DataTable, DataTable2
-function Recount:AddGain(source, victim, ability, amount, attribute,srcGUID,srcFlags,dstGUID,dstFlags,spellId)
+function Recount:AddGain(source, victim, ability, amount, attribute,srcGUID,srcFlags,dstGUID,dstFlags,spellId, retained)
+	if not amount or amount <= 0 then return end
 
 	if attribute=="Mana" then
 		DataAmount="ManaGain"
@@ -83,6 +85,10 @@ function Recount:AddGain(source, victim, ability, amount, attribute,srcGUID,srcF
 		DataAmount="RunicPowerGain"
 		DataTable="RunicPowerGained"
 		DataTable2="RunicPowerGainedFrom"
+	elseif attribute=="Chi" then
+		DataAmount="ChiGain"
+		DataTable="ChiGained"
+		DataTable2="ChiGainedFrom"
 	else
 		return
 	end
@@ -96,7 +102,8 @@ function Recount:AddGain(source, victim, ability, amount, attribute,srcGUID,srcF
 	source, sourceowner, sourceownerID = Recount:DetectPet(source, srcGUID, srcFlags)
 	victim, victimowner, victimownerID = Recount:DetectPet(victim, dstGUID, dstFlags)
 
-	srcRetention = Recount.srcRetention
+	if retained == nil then retained = Recount.srcRetention end
+	srcRetention = retained
 	if srcRetention then
 
 	   if not dbCombatants[source] then
@@ -104,6 +111,7 @@ function Recount:AddGain(source, victim, ability, amount, attribute,srcGUID,srcF
 	   end -- Elsia: Until here is if pets heal anybody.
 	   local sourceData=dbCombatants[source]
 	   Recount:SetActive(sourceData)
+	   sourceData.LastFightIn=Recount.db2.FightNum
 
 	   Recount:AddAmount(sourceData,DataAmount,amount)
 	   Recount:AddTableDataSum(sourceData,DataTable,ability,victim,amount)
@@ -185,10 +193,30 @@ function TooltipFuncs:RunicPowerGained(name,data)
 
 end
 
+function DataModes:ChiGained(data, num)
+	local fight = data and data.Fights and data.Fights[Recount.db.profile.CurDataSet]
+	if not fight then return 0 end
+	if num == 1 then return fight.ChiGain or 0 end
+	return fight.ChiGain or 0, {
+		{fight.ChiGained, L["'s Chi Gained"], DetailTitles.Gained},
+		{fight.ChiGainedFrom, L["'s Chi Gained From"], DetailTitles.GainedFrom}
+	}
+end
+
+function TooltipFuncs:ChiGained(name, data)
+	local fight = data and data.Fights and data.Fights[Recount.db.profile.CurDataSet]
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(name)
+	Recount:AddSortedTooltipData(L["Top 3"].." "..L["Chi Abilities"], fight and fight.ChiGained, 3)
+	Recount:AddSortedTooltipData(L["Top 3"].." "..L["Chi Sources"], fight and fight.ChiGainedFrom, 3)
+	GameTooltip:AddLine("<"..L["Click for more Details"]..">",0,0.9,0)
+end
+
 Recount:AddModeTooltip(L["Mana Gained"],DataModes.ManaGained,TooltipFuncs.ManaGained)
 Recount:AddModeTooltip(L["Energy Gained"],DataModes.EnergyGained,TooltipFuncs.EnergyGained)
 Recount:AddModeTooltip(L["Rage Gained"],DataModes.RageGained,TooltipFuncs.RageGained)
 Recount:AddModeTooltip(L["Runic Power Gained"],DataModes.RunicPowerGained,TooltipFuncs.RunicPowerGained)
+Recount.ChiModeIndex = Recount:AddModeTooltip(L["Chi Gained"],DataModes.ChiGained,TooltipFuncs.ChiGained)
 
 local oldlocalizer = Recount.LocalizeCombatants
 function Recount.LocalizeCombatants()

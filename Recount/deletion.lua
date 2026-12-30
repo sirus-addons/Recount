@@ -5,8 +5,10 @@ local Recount = _G.Recount
 if Recount.Version < revision then Recount.Version = revision end
 
 local UnitIsGhost = UnitIsGhost
-local GetNumRaidMembers = GetNumRaidMembers
-local GetNumPartyMembers = GetNumPartyMembers
+local function GetGroupState()
+	local raid = IsInRaid() and not IsInScenarioGroup() or false
+	return raid, not raid and IsInGroup() or false
+end
 
 function Recount:DetectInstanceChange() -- Elsia: With thanks to Loggerhead
 
@@ -19,22 +21,9 @@ function Recount:DetectInstanceChange() -- Elsia: With thanks to Loggerhead
 		return
 	end
 
-	if UnitIsGhost(Recount.PlayerName) then
+	if UnitIsGhost("player") then
 		return
 	end
---[[	local groupType
-
-	if Recount.inRaid then
-	   groupType = 2
-	elseif Recount.inGroup then
-	   groupType = 1
-	else
-	   groupType = 0
-	end
-
-	local inInstance, instanceType = IsInInstance()
-	if Recount.SetZoneGroupFilter and not UnitIsGhost(Recount.PlayerName) then Recount:SetZoneGroupFilter(instanceType, groupType) end -- Use zone-based filters.
---]]
 	Recount:UpdateZoneGroupFilter()
 
 	if not Recount.db.profile.AutoDeleteNewInstance then return end
@@ -61,76 +50,47 @@ end
 
 function Recount:PartyMembersChanged()
 
-	local ct = 0; for k,v in pairs(Recount.db2.combatants) do ct = ct + 1; break; end
-	local NumRaidMembers = GetNumRaidMembers()
-	local NumPartyMembers = GetNumPartyMembers()
+	local hasData = next(Recount.db2.combatants) ~= nil
+	local raid, party = GetGroupState()
+	local joinedRaid = raid and not Recount.inRaid
+	local joinedParty = party and not Recount.inGroup
+	local changed = raid ~= Recount.inRaid or party ~= Recount.inGroup
+	Recount.inRaid, Recount.inGroup = raid, party
+	if changed then
+		Recount:UpdateZoneGroupFilter()
+	end
 
-	if ct~=0 and Recount.db.profile.DeleteJoinRaid and not Recount.inRaid and NumRaidMembers > 0 and Recount.CurrentDataCollect then
+	if hasData and Recount.db.profile.DeleteJoinRaid and joinedRaid and Recount.CurrentDataCollect then
 		if Recount.db.profile.ConfirmDeleteRaid then
 --			Recount:DPrint("Raid based deletion")
 			Recount:ShowReset() -- Elsia: Confirm & Delete!
 		else
 			Recount:ResetData()		-- Elsia: Delete!
 		end
-		
-		if Recount.RequestVersion then Recount:RequestVersion() end -- Elsia: If LazySync is present request version when entering raid
 	end
 
-	if ct~=0 and Recount.db.profile.DeleteJoinGroup and not Recount.inGroup and NumPartyMembers > 0 and NumRaidMembers == 0 and Recount.CurrentDataCollect then
+	if hasData and Recount.db.profile.DeleteJoinGroup and joinedParty and Recount.CurrentDataCollect then
 		if Recount.db.profile.ConfirmDeleteGroup then
 --			Recount:DPrint("Group based deletion")
 			Recount:ShowReset() -- Elsia: Confirm & Delete!
 		else
 			Recount:ResetData()		-- Elsia: Delete!
 		end
-
-		if Recount.RequestVersion then Recount:RequestVersion() end -- Elsia: If LazySync is present request version when entering party
-	end
-	
-	local change = false
-	
-	if NumPartyMembers > 0 then -- Elsia: This seems to be always true -> or UnitInParty("player")
-		change = not Recount.inGroup
-		Recount.inGroup = true
-	else
-		change = Recount.inGroup
-		Recount.inGroup = false
 	end
 
-	if NumRaidMembers > 0 or UnitInRaid("player") then
-		change = change or not Recount.inRaid
-	   Recount.inRaid = true
-	else
-		change = change or Recount.inRaid
-		Recount.inRaid = false
-	end
-
-	if change then
-		Recount:UpdateZoneGroupFilter()
+	if (joinedRaid or joinedParty) and Recount.db.profile.EnableSync then
+		Recount:RequestVersion()
 	end
 	
 	if Recount.GroupCheck then Recount:GroupCheck() end -- Elsia: Reevaluate group flagging on group changes.
 end
 
 function Recount:InitPartyBasedDeletion()
-	local NumRaidMembers = GetNumRaidMembers()
-	local NumPartyMembers = GetNumPartyMembers()
-
-	Recount.inGroup = false
-	Recount.inRaid = false
-
-	if NumPartyMembers > 0 and NumRaidMembers == 0 then Recount.inGroup = true end
-	if NumRaidMembers > 0 then Recount.inRaid = true end
-
-	Recount:RegisterEvent("PARTY_MEMBERS_CHANGED","PartyMembersChanged")
-	
-	Recount:RegisterEvent("RAID_ROSTER_UPDATE","PartyMembersChanged")
+	Recount.inRaid, Recount.inGroup = GetGroupState()
+	Recount:RegisterEvent("GROUP_ROSTER_UPDATE","PartyMembersChanged")
 	Recount:UpdateZoneGroupFilter()
 end
 
 function Recount:ReleasePartyBasedDeletion()
-	if Recount.db.profile.DeleteJoinGroup == false and Recount.db.profile.DeleteJoinRaid == false then
-		Recount:UnregisterEvent("PARTY_MEMBERS_CHANGED")
-		Recount:UnregisterEvent("RAID_ROSTER_UPDATE")
-	end
+	Recount:UpdateZoneGroupFilter()
 end

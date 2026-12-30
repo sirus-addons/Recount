@@ -342,12 +342,60 @@ local AbsorbSpellDuration =
 	[308136] = 20,
 	[313530] = 12,
 }
+for duration, spells in pairs({
+	[2] = {316282},
+	[5] = {319189},
+	[6] = {319552, 319795, 320059, 320173, 320284},
+	[7] = {318754, 319738, 319996, 320110, 320221},
+	[8] = {304672},
+	[9] = {381814},
+	[10] = {
+		304685, 305873, 305875, 308159, 308174, 310738, 313795, 315521, 315523,
+		315525, 315527, 315529, 317293, 317905, 317907, 317909, 317911, 319466,
+		319895, 320062, 320176, 320287, 321447, 321482, 371484, 374830, 375117,
+		379382, 379384, 379386, 379388, 379390, 379392, 379394, 379396, 379398,
+		379400, 381144, 381292, 381329, 381375, 381494, 381584, 381593, 381601,
+		381832, 382874, 382875, 382879, 382979, 383023, 383034, 383064, 383156,
+		383168,
+	},
+	[12] = {116849},
+	[15] = {
+		374895, 381083, 381085, 381087, 381113, 381172, 381203, 381232, 381261,
+		381359, 381383, 381410, 381436, 381465, 381550, 381579, 381629, 381658,
+		381684, 381713, 381743, 381772, 381806, 381827, 381855, 382884, 382889,
+		382893,
+	},
+	[16] = {382888},
+	[30] = {115295},
+	[45] = {381520},
+}) do
+	for _, id in ipairs(spells) do
+		AbsorbSpellDuration[id] = duration
+	end
+end
 Recount.AbsorbSpellDuration = AbsorbSpellDuration
+
+local ShieldSchools = {}
+for school, spells in pairs({
+	[1] = {7423, 7447, 7848, 11657, 21956, 23991, 25746, 25747, 25750, 34206, 42134, 42137, 62606, 382874, 382888},
+	[2] = {7245, 7246, 7247, 7248, 7249, 17545, 27536, 28538},
+	[4] = {543, 4057, 7230, 7231, 7232, 7233, 7234, 8457, 8458, 10223, 10225, 12561, 17543, 27128, 27533, 28511, 29432, 30997, 43010, 53911},
+	[8] = {7250, 7251, 7252, 7253, 7254, 17546, 27538, 28513, 30999, 53678, 53914},
+	[16] = {4077, 6143, 7236, 7237, 7238, 7239, 7240, 8461, 8462, 10177, 17544, 27534, 28512, 28609, 30994, 32796, 43012, 53913},
+	[32] = {6229, 7235, 7241, 7242, 7243, 7244, 11739, 11740, 17548, 27535, 28537, 28610, 31000, 47890, 47891, 53915},
+	[64] = {17549, 27540, 28536, 31002, 53910},
+	[126] = {48707, 50461, 50462, 313530, 381083, 381085, 381087, 381144, 381261, 381383, 381465, 381494, 381601, 381814, 382875, 382889, 383156},
+}) do
+	for _, id in ipairs(spells) do
+		ShieldSchools[id] = school
+	end
+end
 
 local bossIDs = BossIDs.BossIDs
 
-function Recount.IsBoss(GUID)
-   return GUID and bossIDs[tonumber(GUID:sub(9, 12), 16)]
+function Recount.IsBoss(unitGUID)
+	local id = Recount:NPCID(unitGUID)
+	return id and bossIDs[id]
 end
 
 	
@@ -475,7 +523,7 @@ function Recount:FixCaps(capsstr)
 	end
 end
 
-function Recount:SwingMissed(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, missType, missAmount)
+function Recount:SwingMissed(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, missType, isOffHand, missAmount)
 	
 	local blocked
 	local absorbed
@@ -490,7 +538,7 @@ function Recount:SwingMissed(timestamp, eventtype, srcGUID, srcName, srcFlags, d
 	Recount:AddDamageData(srcName, dstName, L["Melee"], nil, Recount:FixCaps(missType),nil,nil, srcGUID, srcFlags, dstGUID, dstFlags, spellId, blocked, absorbed)  -- Elsia: Do NOT localize this, it breaks functionality!!! If you need this localized contact me on WowAce or Curse.
 end
 
-function Recount:SpellMissed(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, missType, missAmount)
+function Recount:SpellMissed(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, missType, isOffHand, missAmount)
 
 	local blocked
 	local absorbed
@@ -515,16 +563,11 @@ function Recount:SpellHeal(timestamp, eventtype, srcGUID, srcName, srcFlags, dst
 		-- Not activated yet: spellName=spellName.." ("..L["HoT"]..")"
 	end
 
-	if absorbed==1 and not critical then -- 3.1 to 3.2 combatibility
-		critical = absorbed
-		absorbed = nil
-	end
-	
 	if critical then
 		healtype="Crit"  -- Elsia: Do NOT localize this, it breaks functionality!!! If you need this localized contact me on WowAce or Curse.
 	end
 
-	Recount:AddHealData(srcName, dstName, spellName, healtype, amount,overheal, srcGUID,srcFlags,dstGUID,dstFlags,spellId,isHot, absorbed)-- Elsia: Overheal missing!!!
+	Recount:AddHealData(srcName, dstName, spellName, healtype, amount,overheal, srcGUID,srcFlags,dstGUID,dstFlags,spellId,isHot, absorbed)
 end
 
 local extraattacks
@@ -561,13 +604,28 @@ end
 local AllShields={}
 
 local PendingAbsorb = {}
-local PendingAbsorbTime = {}
-local ShieldedTargets = {}
-local PendingAbsorbFrom = {}
+local CreditedAbsorb = {}
+local RemovedShield = {}
 local AbsorbTotal = {}
 local AbsorbGrowTime = {}
 local ShieldSeenTime = {}
 local NewAura = {}
+
+local function ShieldKey(unitGUID, name)
+	return unitGUID and unitGUID ~= "" and unitGUID or name
+end
+
+function Recount:ClearAbsorbState(pendingOnly)
+	wipe(PendingAbsorb)
+	wipe(CreditedAbsorb)
+	wipe(RemovedShield)
+	if pendingOnly then return end
+	wipe(AllShields)
+	wipe(AbsorbTotal)
+	wipe(AbsorbGrowTime)
+	wipe(ShieldSeenTime)
+	wipe(NewAura)
+end
 
 local DamageAbsorbedArg = {
 	SWING_DAMAGE = 6,
@@ -590,46 +648,164 @@ local MissTypeArg = {
 local function AbsorbedFromEvent(eventtype, ...)
 	local n = DamageAbsorbedArg[eventtype]
 	if n then
-		return (select(n, ...))
+		return select(n, ...), (select(n - 3, ...))
 	end
 	n = MissTypeArg[eventtype]
 	if n and select(n, ...) == "ABSORB" then
-		return (select(n + 1, ...))
+		return select(n + 2, ...), n == 1 and SPELLSCHOOL_PHYSICAL or select(3, ...)
 	end
 end
 
-local function AddPendingAbsorb(victim, absorbed, source)
-	if type(absorbed) == "number" and absorbed > 0 then
-		local now = GetTime()
-		if not PendingAbsorb[victim] or now - PendingAbsorbTime[victim] > 2 then
-			PendingAbsorb[victim] = 0
-			PendingAbsorbFrom[victim] = PendingAbsorbFrom[victim] or {}
-			wipe(PendingAbsorbFrom[victim])
+local function RecentAbsorbs(queues, key, now, lifetime)
+	local queue = queues[key]
+	if not queue then return end
+	while queue[1] and (queue[1].amount <= 0 or now - queue[1].time > lifetime) do
+		table.remove(queue, 1)
+	end
+	if queue[1] then return queue end
+	queues[key] = nil
+end
+
+local function MatchesSchool(spellId, school)
+	local mask = ShieldSchools[spellId]
+	return not mask or school and bit_band(mask, school) ~= 0
+end
+
+local function CreditHit(shield, victim, source, amount)
+	shield.lastHit = GetTime()
+	Recount:AddAbsorbCredit(shield.caster, victim, shield.name, shield.id, amount, {[source] = amount})
+end
+
+local function TrackAbsorb(eventtype, source, dstGUID, dstName, ...)
+	local key = ShieldKey(dstGUID, dstName)
+	local shields = AllShields[key]
+	if not shields and not RemovedShield[key] and not CreditedAbsorb[key] then return end
+	local absorbed, school = AbsorbedFromEvent(eventtype, ...)
+	if type(absorbed) ~= "number" or absorbed <= 0 then return end
+	source = source or "No One"
+	local now = GetTime()
+	local removed = RemovedShield[key]
+	RemovedShield[key] = nil
+	if removed and (now - removed.time > 0.1 or not MatchesSchool(removed.id, school)) then removed = nil end
+	local claimed
+	local credited = RecentAbsorbs(CreditedAbsorb, key, now, 0.1)
+	if credited then
+		for _, credit in ipairs(credited) do
+			if credit.amount > 0 and MatchesSchool(credit.shield.id, school) then
+				local used = math.min(absorbed, credit.amount)
+				absorbed = absorbed - used
+				credit.amount = credit.amount - used
+				if credit.data then
+					Recount:AddTableDataStats(credit.data, "ShieldDamagedBy", source, credit.shield.name, used)
+				end
+				if absorbed <= 0 then return end
+				claimed = claimed or {}
+				claimed[credit.shield] = true
+			end
 		end
-		PendingAbsorb[victim] = PendingAbsorb[victim] + absorbed
-		PendingAbsorbTime[victim] = now
-		source = source or "No One"
-		PendingAbsorbFrom[victim][source] = (PendingAbsorbFrom[victim][source] or 0) + absorbed
+	end
+	local candidates, count, explicit, last = {}, 0, 0
+	if shields then
+		for id, casters in pairs(shields) do
+			if MatchesSchool(id, school) then
+				for _, shield in pairs(casters) do
+					if not claimed or not claimed[shield] then
+						count = count + 1
+						last = shield
+						candidates[shield] = shield.amount ~= nil
+						if candidates[shield] then explicit = explicit + 1 end
+					end
+				end
+			end
+		end
+	end
+	if count == 0 then
+		if removed then CreditHit(removed, dstName, source, absorbed) end
+		return
+	end
+	if count == 1 and explicit == 0 then
+		CreditHit(last, dstName, source, absorbed)
+		return
+	end
+	local pending = RecentAbsorbs(PendingAbsorb, key, now, 2) or {}
+	PendingAbsorb[key] = pending
+	pending[#pending + 1] = {source = source, amount = absorbed, time = now, candidates = candidates, explicit = explicit, fallback = removed}
+end
+
+local function CreditPendingAbsorb(key, shield, victim, remaining)
+	local now = GetTime()
+	local pending = RecentAbsorbs(PendingAbsorb, key, now, 2)
+	local amount
+	if shield.amount and type(remaining) == "number" then
+		amount = math.max(0, math_floor(shield.amount - remaining + 0.5))
+	end
+	local left, attackers, matched = amount, {}, false
+	if pending then
+		for _, hit in ipairs(pending) do
+			if hit.amount > 0 and hit.candidates[shield] ~= nil then
+				matched = true
+				if hit.candidates[shield] then hit.explicit = hit.explicit - 1 end
+				hit.candidates[shield] = nil
+				if amount then
+					local used = math.min(hit.amount, left)
+					if used > 0 then
+						attackers[hit.source] = (attackers[hit.source] or 0) + used
+						left = left - used
+						hit.amount = hit.amount - used
+					end
+				else
+					hit.fallback = hit.fallback or shield
+				end
+				if hit.amount > 0 and hit.explicit == 0 and hit.fallback then
+					CreditHit(hit.fallback, victim, hit.source, hit.amount)
+					hit.amount = 0
+				end
+				if amount and amount > 0 and left == 0 then break end
+			end
+		end
+	end
+	if amount and amount > 0 then
+		local data = Recount:AddAbsorbCredit(shield.caster, victim, shield.name, shield.id, amount, attackers)
+		if left > 0 then
+			local credited = RecentAbsorbs(CreditedAbsorb, key, now, 0.1) or {}
+			CreditedAbsorb[key] = credited
+			credited[#credited + 1] = {time = now, amount = left, shield = shield, data = data}
+		end
+	end
+	return amount, matched
+end
+
+local function StoreShield(srcGUID, srcName, srcFlags, dstGUID, dstName, spellId, spellName, amount)
+	local caster, owner, ownerID = Recount:DetectPet(srcName, srcGUID, srcFlags)
+	local key = ShieldKey(dstGUID, dstName)
+	local shields = AllShields[key] or {}
+	RemovedShield[key] = nil
+	AllShields[key] = shields
+	shields[spellId] = shields[spellId] or {}
+	shields[spellId][caster] = {id = spellId, caster = caster, name = spellName, amount = type(amount) == "number" and amount or nil}
+	if not dbCombatants[caster] and Recount:CheckRetentionFromFlags(srcFlags, srcName, srcGUID) then
+		Recount:AddCombatant(caster, owner, srcGUID, srcFlags, ownerID)
+	end
+	if dbCombatants[caster] then
+		Recount:AddTableDataSum(dbCombatants[caster],"ShieldedWho",dstName,spellName,1)
 	end
 end
 
-local function CreditPendingAbsorb(srcName, dstName, spellName, spellId)
-	local absorb = PendingAbsorb[dstName]
-	if absorb and GetTime() - PendingAbsorbTime[dstName] <= 2 then
-		Recount:AddAbsorbCredit(srcName, dstName, spellName, spellId, absorb, PendingAbsorbFrom[dstName])
+local function ShieldCaster(casters, srcName, srcGUID, srcFlags)
+	if casters and srcName == "No One" then
+		local name = next(casters)
+		if name and not next(casters, name) then return name end
 	end
-	PendingAbsorb[dstName] = nil
+	return Recount:DetectPet(srcName, srcGUID, srcFlags)
 end
 
 local function LearnShield(guid)
 	local aura, grow, seen = NewAura[guid], AbsorbGrowTime[guid], ShieldSeenTime[guid]
+	if not aura then return end
 	aura.pending = nil
 	if aura.spellId and grow and math_abs(grow - aura.time) <= 0.5 and not (seen and math_abs(grow - seen) <= 0.5) then
 		AbsorbSpellDuration[aura.spellId] = true
-		ShieldedTargets[aura.name] = true
-		if aura.applied and Recount.db2.combatants[aura.srcName] then
-			Recount:AddTableDataSum(Recount.db2.combatants[aura.srcName],"ShieldedWho",aura.name,aura.spellName,1)
-		end
+		StoreShield(aura.srcGUID, aura.srcName, aura.srcFlags, guid, aura.name, aura.spellId, aura.spellName, aura.amount)
 		aura.spellId = nil
 	end
 end
@@ -642,9 +818,9 @@ local function CheckNewShield(guid)
 	end
 end
 
-local function NoteAura(eventtype, srcName, dstGUID, dstName, spellId, spellName, auraType)
+local function NoteAura(eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, spellId, spellName, auraType, amount)
 	local now = GetTime()
-	if not dstGUID then
+	if not dstGUID or dstGUID == "" or not Recount:InGroup(dstFlags) then
 		return
 	elseif AbsorbSpellDuration[spellId] then
 		ShieldSeenTime[dstGUID] = now
@@ -655,14 +831,14 @@ local function NoteAura(eventtype, srcName, dstGUID, dstName, spellId, spellName
 			spellId = false
 		end
 		aura.spellId, aura.spellName, aura.srcName, aura.name, aura.time = spellId, spellName, srcName, dstName, now
-		aura.applied = eventtype == "SPELL_AURA_APPLIED"
+		aura.srcGUID, aura.srcFlags, aura.amount = srcGUID, srcFlags, amount
 		CheckNewShield(dstGUID)
 	end
 end
 
 function Recount:AbsorbAmountChanged(event, unit)
 	local guid = UnitGUID(unit)
-	if not guid or unit ~= "player" and not unit:find("^party%d") and not unit:find("^raid%d") then
+	if not guid or unit ~= "player" and not unit:find("^party%d+$") and not unit:find("^raid%d+$") then
 		return
 	end
 	local total = UnitGetTotalAbsorbs(unit) or 0
@@ -677,11 +853,11 @@ function Recount:AddAbsorbCredit(source, victim, spellName, spellId, absorbed, a
 	if not Recount.InCombat and Recount.db.profile.RecordCombatOnly then
 		return
 	end
-	Recount:DPrint("Absorb goes to "..source.." having used spell "..spellName.."("..spellId..")" ..":"..absorbed)
-	if not Recount.db2.combatants[source] then
-		Recount:DPrint("No source combatant!")
-	else
-		local sourceData=Recount.db2.combatants[source]
+	local sourceData = dbCombatants[source]
+	if sourceData and Recount.db.profile.Filters.Data[sourceData.type] then
+		sourceData.LastFightIn = Recount.db2.FightNum
+		Recount:SetActive(sourceData)
+		Recount:AddTimeEvent(sourceData, victim, spellName, true)
 		Recount:AddAmount(sourceData,"Absorbs",absorbed)
 		Recount:AddTableDataStats(sourceData,"Absorbed",spellName,victim,absorbed)
 		if attackers then
@@ -694,62 +870,32 @@ function Recount:AddAbsorbCredit(source, victim, spellName, spellId, absorbed, a
 			Recount:AddTableDataStats(sourceData,"Heals",spellName,"Absorb",absorbed)
 			Recount:AddTableDataSum(sourceData,"HealedWho",victim,spellName,absorbed)
 		end
+		return sourceData
 	end
 end
 
 function Recount:SpellAuraApplied(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, auraType, amount)
-	NoteAura(eventtype, srcName, dstGUID, dstName, spellId, spellName, auraType)
-	-- Is this an absorb effect?
-	if AbsorbSpellDuration[spellId] and amount then
-		-- Yes? Add shield
-		AllShields[dstName] = AllShields[dstName] or {}
-		Recount:DPrint("Assigning active " .. spellName .." on " .. dstName .." cast by " ..srcName)
-		AllShields[dstName][spellId] = AllShields[dstName][spellId] or {}
-		if AllShields[dstName][spellId][srcName] then
-			Recount:DPrint("Valid shield is being rewritten without having been removed first: "..srcName.." "..dstName.." "..spellName)
-		end
-		AllShields[dstName][spellId][srcName] = {}
-		AllShields[dstName][spellId][srcName] = amount
-		
-		if not Recount.db2.combatants[srcName]  then
-			Recount:DPrint("No source combatant!")
-		else
-			local sourceData=Recount.db2.combatants[srcName]
-			Recount:AddTableDataSum(sourceData,"ShieldedWho",dstName,spellName,1)
-		end
-
-	elseif AbsorbSpellDuration[spellId] then
-		PendingAbsorb[dstName] = nil
-		ShieldedTargets[dstName] = true
-		if Recount.db2.combatants[srcName] then
-			Recount:AddTableDataSum(Recount.db2.combatants[srcName],"ShieldedWho",dstName,spellName,1)
-		end
+	NoteAura(eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, spellId, spellName, auraType, amount)
+	if AbsorbSpellDuration[spellId] then
+		local key = ShieldKey(dstGUID, dstName)
+		if not AllShields[key] then PendingAbsorb[key] = nil end
+		StoreShield(srcGUID, srcName, srcFlags, dstGUID, dstName, spellId, spellName, amount)
 	end
 end
 
 function Recount:SpellAuraRefresh(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, auraType,amount)
-	NoteAura(eventtype, srcName, dstGUID, dstName, spellId, spellName, auraType)
-	if AbsorbSpellDuration[spellId] and amount then
-		PendingAbsorb[dstName] = nil
-		-- Yes? Update shield if it is tracked
-		if AllShields[dstName] and AllShields[dstName][spellId] and AllShields[dstName][spellId][srcName] then
-				Recount:DPrint("Updating " .. spellName .." from " .. dstName .. " at time ".. timestamp .. " old stamp was "..AllShields[dstName][spellId][srcName].." "..amount)
-
---			if AllShields[dstName][spellId][srcName].expiration < timestamp then
---				Recount:DPrint("EXPIRED REFRESH FOUND!")
---			end
-			local absorb = AllShields[dstName][spellId][srcName] - amount
-			AllShields[dstName][spellId][srcName] = amount
-			if absorb > 0 then
-				Recount:AddAbsorbCredit(srcName, dstName, spellName, spellId, absorb)
-			end
-		else
-			Recount:DPrint("ORPHAN REFRESH FOUND! Rescuing")
-			Recount:SpellAuraApplied(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, auraType, amount)
-		end
-	elseif AbsorbSpellDuration[spellId] then
-		ShieldedTargets[dstName] = true
-		CreditPendingAbsorb(srcName, dstName, spellName, spellId)
+	NoteAura(eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, spellId, spellName, auraType, amount)
+	if not AbsorbSpellDuration[spellId] then return end
+	local key = ShieldKey(dstGUID, dstName)
+	local shields = AllShields[key]
+	local casters = shields and shields[spellId]
+	local caster = ShieldCaster(casters, srcName, srcGUID, srcFlags)
+	local shield = casters and casters[caster]
+	if not shield then
+		StoreShield(srcGUID, srcName, srcFlags, dstGUID, dstName, spellId, spellName, amount)
+	else
+		CreditPendingAbsorb(key, shield, dstName, amount)
+		shield.amount = type(amount) == "number" and amount or nil
 	end
 end
 
@@ -759,28 +905,26 @@ function Recount:SpellAuraRemoved(timestamp, eventtype, srcGUID, srcName, srcFla
 	if spellId == 54223 or spellId == 27827 then
 		Recount:HandleDoubleDeath(srcName, dstName, spellName,srcGUID,srcFlags,dstGUID,dstFlags,spellId)		
 
-		-- Is this an absorb effect?
-	elseif AbsorbSpellDuration[spellId] and type(amount) == "number" then
-		PendingAbsorb[dstName] = nil
-		-- Yes? Lets remove it if it was tracked
-		if AllShields[dstName] and AllShields[dstName][spellId] and AllShields[dstName][spellId][srcName] then
-			
-			local absorb = AllShields[dstName][spellId][srcName] - amount
-			if absorb > 0 then
-				Recount:AddAbsorbCredit(srcName, dstName, spellName, spellId, absorb)
-			end
-			AllShields[dstName][spellId][srcName]=0
-		else
-			Recount:DPrint("Shield "..spellName.." was removed on target "..dstName.." but wasn't detected as applied")
-		end
 	elseif AbsorbSpellDuration[spellId] then
-		CreditPendingAbsorb(srcName, dstName, spellName, spellId)
-	end
-end
-
-function Recount:SpellAuraAppliedRemovedDose(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, auraType, amount)
-	if AbsorbSpellDuration[spellId] and amount then
-		Recount:SpellAuraRefresh(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,spellId, spellName, spellSchool, auraType, amount)
+		local key = ShieldKey(dstGUID, dstName)
+		local shields = AllShields[key]
+		local casters = shields and shields[spellId]
+		srcName = ShieldCaster(casters, srcName, srcGUID, srcFlags)
+		local shield = casters and casters[srcName]
+		if shield then
+			local credited, matched = CreditPendingAbsorb(key, shield, dstName, amount)
+			casters[srcName] = nil
+			if not next(casters) then shields[spellId] = nil end
+			if not next(shields) then
+				AllShields[key], PendingAbsorb[key] = nil, nil
+			end
+			if not credited and not matched and (not shield.lastHit or GetTime() - shield.lastHit > 0.1) then
+				shield.time = GetTime()
+				RemovedShield[key] = shield
+			end
+		end
+	elseif NewAura[dstGUID] and NewAura[dstGUID].spellId == spellId then
+		NewAura[dstGUID] = nil
 	end
 end
 
@@ -808,6 +952,9 @@ function Recount:PartyKill(timestamp, eventtype, srcGUID, srcName, srcFlags, dst
 end
 
 function Recount:UnitDied(timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags)
+	local key = ShieldKey(dstGUID, dstName)
+	AllShields[key], PendingAbsorb[key], RemovedShield[key], CreditedAbsorb[key] = nil, nil, nil, nil
+	NewAura[key], AbsorbTotal[key], AbsorbGrowTime[key], ShieldSeenTime[key] = nil, nil, nil, nil
 	Recount:AddDeathData(nil , dstName, nil, srcGUID, srcFlags, dstGUID, dstFlags, nil)
 end
 
@@ -848,8 +995,6 @@ local EventParse =
 --	["SPELL_AURA_STOLEN"] = Recount.SpellAuraDispelledStolen, -- Removed with 2.4.3
 	["SPELL_AURA_APPLIED"] = Recount.SpellAuraApplied, -- Elsia: Auras
 	["SPELL_AURA_REMOVED"] = Recount.SpellAuraRemoved,
-	["SPELL_AURA_APPLIED_DOSE"] = Recount.SpellAuraAppliedRemovedDose, -- Elsia: Aura doses
-	["SPELL_AURA_REMOVED_DOSE"] = Recount.SpellAuraAppliedRemovedDose,
 	["SPELL_CAST_START"] = Recount.SpellCastStartSuccess, -- Elsia: Spell casts
 	["SPELL_CAST_SUCCESS"] = Recount.SpellCastStartSuccess,
 	["SPELL_INSTAKILL"] = Recount.SpellCastStartSuccess,
@@ -921,94 +1066,48 @@ if not Recount.SpellInterrupt then
 end
 
 
-local GROUPED_FILTER_BITMASK = COMBATLOG_OBJECT_AFFILIATION_MINE+COMBATLOG_OBJECT_AFFILIATION_PARTY+COMBATLOG_OBJECT_AFFILIATION_RAID
-local SELF_FILTER_BITMASK = COMBATLOG_OBJECT_AFFILIATION_MINE+COMBATLOG_OBJECT_TYPE_PLAYER
-local UNGROUPED_FILTER_BITMASK = COMBATLOG_OBJECT_TYPE_PLAYER+COMBATLOG_OBJECT_REACTION_FRIENDLY
-local PET_FILTER_BITMASK = COMBATLOG_OBJECT_TYPE_PET+COMBATLOG_OBJECT_TYPE_GUARDIAN
-local GROUPED_PET_FILTER_BITMASK = COMBATLOG_OBJECT_AFFILIATION_PARTY+COMBATLOG_OBJECT_AFFILIATION_RAID
-local UNGROUPED_PET_FILTER_BITMASK = COMBATLOG_OBJECT_AFFILIATION_OUTSIDER+COMBATLOG_OBJECT_REACTION_FRIENDLY
 
 function Recount:CheckRetentionFromFlags(nameFlags,name,nameGUID)
-
-  local filters = Recount.db.profile.Filters.Data
-
-  if filters["Grouped"] and bit_band(nameFlags, GROUPED_FILTER_BITMASK) ~= 0 then
-
-    return true -- Grouped
-
-  elseif filters["Self"] and bit_band(nameFlags, SELF_FILTER_BITMASK) == SELF_FILTER_BITMASK then
-
-    return true -- Self
-
-  elseif filters["Ungrouped"] and bit_band(nameFlags, UNGROUPED_FILTER_BITMASK) == UNGROUPED_FILTER_BITMASK then
-
-    return true -- Ungrouped
-
-  elseif filters["Hostile"] and bit_band(nameFlags, COMBATLOG_OBJECT_CONTROL_PLAYER) ~=0 then
-
-    return true
-
-  elseif filters["Pet"] and bit_band(nameFlags, PET_FILTER_BITMASK) ~=0 then
-
-    if filters["Self"] and bit_band(nameFlags, COMBATLOG_OBJECT_AFFILIATION_MINE) ~=0 then
-
-      return true
-
-    elseif filters["Grouped"] and  bit_band(nameFlags, GROUPED_PET_FILTER_BITMASK) ~=0 then
-
-      return true
-
-    elseif filters["Ungrouped"] and bit_band(nameFlags, UNGROUPED_PET_FILTER_BITMASK) == UNGROUPED_PET_FILTER_BITMASK then
-
-      return true
-
-	elseif bit_band(nameFlags, COMBATLOG_OBJECT_TYPE_GUARDIAN)~=0 and Recount:GetGuardianOwnerByGUID(nameGUID) then -- This is necessary because guardian combat log flags can be wrong in 3.0.9
-
-	  return true
-
-    end
-
-  elseif bit_band(nameFlags, COMBATLOG_OBJECT_CONTROL_NPC) ~=0 then 
-
-     local isBoss = Recount.IsBoss(nameGUID) 
-
-     if not isBoss and (filters["Trivial"] or filters["Nontrivial"]) then
-
-        return true
-
-     elseif isBoss and filters["Boss"] then
-
-        return true
-
-     end
-
-  end
-
-  return false
-
+	if not nameFlags then return false end
+	local filters = Recount.db.profile.Filters.Data
+	if Recount:IsPet(nameFlags) then
+		if not filters.Pet then return false end
+		if bit_band(nameFlags, COMBATLOG_OBJECT_AFFILIATION_MINE) ~= 0 then return filters.Self end
+		if Recount:InGroup(nameFlags) or Recount:GetGuardianOwnerByGUID(nameGUID) then return filters.Grouped end
+		return filters.Ungrouped and Recount:IsFriend(nameFlags)
+	end
+	if Recount:IsPlayer(nameFlags) then
+		if bit_band(nameFlags, COMBATLOG_OBJECT_AFFILIATION_MINE) ~= 0 then return filters.Self end
+		if not Recount:IsFriend(nameFlags) then return filters.Hostile end
+		if Recount:InGroup(nameFlags) then return filters.Grouped end
+		return filters.Ungrouped
+	end
+	if bit_band(nameFlags, COMBATLOG_OBJECT_CONTROL_NPC) ~= 0 then
+		if Recount.IsBoss(nameGUID) then return filters.Boss end
+		return filters.Trivial or filters.Nontrivial
+	end
+	return false
 end
 
 Recount.srcRetention = false
 Recount.dstRetention = false
 local srcRetention = Recount.srcRetention
 local dstRetention = Recount.dstRetention
-local parsefunc
-function Recount:CombatLogEvent(_,timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, ...)
+function Recount:CombatLogEvent(_, timestamp, eventtype, hideCaster, srcGUID, srcName, srcFlags, srcRaidFlags, dstGUID, dstName, dstFlags, dstRaidFlags, ...)
 	if not Recount.db.profile.GlobalDataCollect or not Recount.CurrentDataCollect then
 		return
 	end
 
-	if QuickExitEvents[eventtype] then -- Counter bursty combat log events we don't care about.
+	if QuickExitEvents[eventtype] or not EventParse[eventtype] then
 		return
 	end
 	
+	srcFlags, dstFlags = srcFlags or 0, dstFlags or 0
 	srcRetention = Recount:CheckRetentionFromFlags(srcFlags,srcName,srcGUID)
 	dstRetention = Recount:CheckRetentionFromFlags(dstFlags,dstName,dstGUID)
  	
 	if not srcRetention and not dstRetention then
-		if ShieldedTargets[dstName] then
-			AddPendingAbsorb(dstName, AbsorbedFromEvent(eventtype, ...), srcName)
-		end
+		TrackAbsorb(eventtype, srcName, dstGUID, dstName, ...)
 		return
 	end
 	
@@ -1026,19 +1125,21 @@ function Recount:CombatLogEvent(_,timestamp, eventtype, srcGUID, srcName, srcFla
 		Recount:MatchGUID(dstName,dstGUID,dstFlags)
 	end
 
-	parsefunc = EventParse[eventtype]
-	
-	if parsefunc then
-		parsefunc(self, timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, ...)
-	else
-		Recount:Print("Unknown combat log event type: "..eventtype)
-	end
+	EventParse[eventtype](self, timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, ...)
+	TrackAbsorb(eventtype, srcName, dstGUID, dstName, ...)
 end
 
 function Recount:SetActive(who)
 	if not who then return end
 
 	who.LastActive=Recount.CurTime
+	local owner = who.Owner and dbCombatants[who.Owner]
+	if owner and owner.Fights then
+		owner.LastFightIn = Recount.db2.FightNum
+		owner.LastActive = Recount.CurTime
+		owner.Fights.OverallData = owner.Fights.OverallData or {}
+		owner.Fights.CurrentFightData = owner.Fights.CurrentFightData or {}
+	end
 end
 
 local eventtime
@@ -1090,12 +1191,12 @@ function Recount:AddCurrentEvent(who, eventType, incoming, number, event)
 		who.LastEventIncoming[who.NextEventNum]=incoming
 		who.LastEvents[who.NextEventNum]=event --(eventType or "").." "..(abiliy or "").." "..(number or "")
 
-		if (not who.unit) or (UnitName(who.unit)~=who.Name) and who.UnitLockout<Recount.UnitLockout then
+		if not who.unit or UnitName(who.unit) ~= who.Name and (who.UnitLockout or 0) < Recount.UnitLockout then
 			who.unit=Recount:FindUnit(who.Name)
 			who.UnitLockout=Recount.CurTime
 		end
 		
-		if who.unit then
+		if who.unit and UnitHealthMax(who.unit) > 0 then
 			if UnitHealthMax(who.unit)~=100 then
 				who.LastEventHealth = who.LastEventHealth or {}
 				who.LastEventHealth[who.NextEventNum]=UnitHealth(who.unit).." ("..math_floor(100*UnitHealth(who.unit)/UnitHealthMax(who.unit)).."%)"
@@ -1450,9 +1551,10 @@ function Recount:AddTableDataSum(who,datatype,secondary,detailtype,amount)
 	Details.count=Details.count+amount
 end
 
--- Elsia: Borrowed shamelessly from Threat-2.0
-function Recount:NPCID(guid)
-	return tonumber(guid:sub(-12,-7),16)
+function Recount:NPCID(unitGUID)
+	if C_GUID.IsCreature(unitGUID) or C_GUID.IsVehicle(unitGUID) then
+		return C_GUID.GetObjectID(unitGUID)
+	end
 end
 
 function Recount:DetectPet(name, nGUID, nFlags)
@@ -1498,9 +1600,10 @@ function Recount:DetectPet(name, nGUID, nFlags)
 	--			Recount:DPrint("Party guardian: "..name.." "..(nGUID or "nil").." "..(owner or "nil").." "..(ownerID or "nil"))
 --			end
 		else
-			petName = Recount:GetGuardianOwnerByGUID(nameGUID)
-			if petName then
-				petName, owner = petName:match("(.-) <(.*)>")
+			owner = Recount:GetGuardianOwnerByGUID(nGUID)
+			if owner then
+				ownerID = dbCombatants[owner] and dbCombatants[owner].GUID
+				name = name.." <"..owner..">"
 			end
 		end
 	end
@@ -1536,18 +1639,21 @@ local dottime -- Duration of a dot
 local DPass -- nil or damage to record
 function Recount:AddDamageData(source, victim, ability, element, hittype, damage, resist, srcGUID, srcFlags, dstGUID, dstFlags, spellId, blocked, absorbed, isDot)
 
-	AddPendingAbsorb(victim, absorbed, source)
+	if resist == 0 then resist = nil end
+	if blocked == 0 then blocked = nil end
+	if absorbed == 0 then absorbed = nil end
 
 	--Is this friendly fire?
 	local FriendlyFire = Recount:IsFriendlyFire(srcFlags,dstFlags)
 	
 	--Before any further processing need to check if we are going to be placed in combat or in combat 
-	if not Recount.InCombat and Recount.db.profile.RecordCombatOnly then
-		if (not FriendlyFire) and (Recount:InGroup(srcFlags) or Recount:InGroup(dstFlags)) then
+	if not Recount.InCombat then
+		if not FriendlyFire and (Recount:InGroup(srcFlags) or Recount:InGroup(dstFlags)) then
 			Recount:PutInCombat()
+		elseif Recount.db.profile.RecordCombatOnly then
+			return
 		end
 	end
-
 	if spellId == 70890 then -- Elsia: This isn't elegant but alas... this disambiguates Scourge Strike by attaching the spell-school as label if it's the shadow portion. Blizz really should not have given both parts the exact same spell name.
 		if not element then
 			element = "Shadow" -- This is a band-aid, this should never be necessary but evidentally some scourge strike events arrive with broken spell school fields!
@@ -1777,7 +1883,7 @@ function Recount:AddDamageData(source, victim, ability, element, hittype, damage
 			end
 			
 			if blocked or hittype=="Block" then
-				Recount:AddAmount2(victimData,"ElementTakenBlock",element,blocked)
+				if blocked then Recount:AddAmount2(victimData,"ElementTakenBlock",element,blocked) end
 				if blocked then
 					Recount:AddTableDataStats(victimData,"PartialBlock",ability,L["Blocked"],blocked)
 				else
@@ -1821,7 +1927,7 @@ function Recount:AddDamageData(source, victim, ability, element, hittype, damage
 
 end
 
-function Recount:AddHealData(source, victim, ability, healtype, amount, overheal,srcGUID,srcFlags,dstGUID,dstFlags,spellId,isHot)
+function Recount:AddHealData(source, victim, ability, healtype, amount, overheal,srcGUID,srcFlags,dstGUID,dstFlags,spellId,isHot,absorbed)
    --First lets figure if there was overhealing
    --Get the tables	
    
@@ -1845,6 +1951,9 @@ function Recount:AddHealData(source, victim, ability, healtype, amount, overheal
    
    if overheal and overheal ~= 0 then 
       Recount.cleventtext = Recount.cleventtext .." ("..overheal..L[" overheal"]..")"
+   end
+   if absorbed and absorbed > 0 then
+      Recount.cleventtext = Recount.cleventtext .." ("..absorbed.." "..L["Absorbed"]..")"
    end
 
    local sourceData
@@ -1879,22 +1988,15 @@ function Recount:AddHealData(source, victim, ability, healtype, amount, overheal
 	 Recount:AddCurrentEvent(victimData, "HEAL", true, amount,Recount.cleventtext)
       end
 
-      --Before any further processing need to check if we are in combat 
-      if not Recount.InCombat and Recount.db.profile.RecordCombatOnly then
-	 return
-      end
    end
       --Fight tracking purposes to speed up leaving combat
       
       --if not sourceData then Recount:DPrint("Source-less heal: "..(ability or "nil")..(source or "nil").." "..(victim or "nil").." Please report!") end
 
-	if Recount:IsFriend(dstFlags) then -- Only record heals of friends as heals.
-      
-   if overheal == nil then
-      overheal=0
-   elseif  overheal > 0 then
-      amount = amount - overheal
-   end
+   if not Recount.InCombat and Recount.db.profile.RecordCombatOnly then return end
+   if Recount:IsFriend(dstFlags) then
+      overheal = overheal or 0
+      amount = math.max(0, amount - overheal + (absorbed or 0))
       
    if srcRetention and sourceData then
 	 

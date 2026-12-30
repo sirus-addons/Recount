@@ -32,19 +32,13 @@ local PARTY_PET_FLAGS = COMBATLOG_OBJECT_AFFILIATION_RAID + COMBATLOG_OBJECT_REA
 local PARTY_GUARDIAN_OWNER_FLAGS = COMBATLOG_OBJECT_AFFILIATION_RAID + COMBATLOG_OBJECT_REACTION_FRIENDLY + COMBATLOG_OBJECT_CONTROL_PLAYER + COMBATLOG_OBJECT_TYPE_PLAYER
 
 -- Bandaid for raid messages no longer failing silently, so we make it shut up.
-local oldSendCommMessage = Recount.SendCommMessage
-function Recount.SendCommMessage(self,a,b,channel,...)
+local function SendSync(message, channel, target)
+	local _, instanceType = IsInInstance()
+	if instanceType == "pvp" or instanceType == "party" then return end
+	if channel == "RAID" and not IsInRaid() then return end
 
-	local _ , instanceType = IsInInstance()
-	if instanceType == "pvp" or instanceType == "party" then return end -- Disabled sync in all cross-realm content
-
-	if channel == "RAID" and GetNumRaidMembers() > 0 then
-		Recount:DPrint("A "..a.." "..channel)
-		oldSendCommMessage(self,a,b,channel,...)
-	elseif channel ~= "RAID" then
-		Recount:DPrint("B "..a.." "..channel)
-		oldSendCommMessage(self,a,b,channel,...)
-	end
+	Recount:DPrint((channel == "RAID" and "A " or "B ").."RECOUNT "..channel)
+	Recount:SendCommMessage("RECOUNT", message, channel, target)
 end
 
 -- Elsia: Generic Sync code here
@@ -55,8 +49,8 @@ function Recount:CheckVisible()
 	
 	if instanceType == "pvp" or instanceType == "party" then return end -- Disabled sync in all cross-realm content
 
-	if GetNumRaidMembers() > 0 then
-		for i = 1, GetNumRaidMembers(), 1 do 
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do
 			local unitid = "raid"..i
 			if not UnitIsVisible(unitid) and UnitExists(unitid) then
 				local name = UnitName(unitid)
@@ -70,8 +64,8 @@ function Recount:CheckVisible()
 				dbCombatants[name].lazysync = true
 			end
 		end
-	elseif GetNumPartyMembers() > 0 then
-		for i = 1, GetNumPartyMembers(), 1 do 
+	elseif IsInGroup() then
+		for i = 1, GetNumSubgroupMembers() do
 			local unitid = "party"..i
 			if not UnitIsVisible(unitid) and UnitExists(unitid) then
 				local name = UnitName(unitid)
@@ -129,10 +123,10 @@ function Recount:SendSelf(target)
 	end
 
 	-- Sync self
-	Recount:SendCommMessage("RECOUNT",serialdata,"WHISPER",target)
+	SendSync(serialdata,"WHISPER",target)
 	-- Sync pets
 	for i=1,#serialpetdata do
-		Recount:SendCommMessage("RECOUNT",serialpetdata[i],"WHISPER",target) 
+		SendSync(serialpetdata[i],"WHISPER",target)
 	end
 end
 
@@ -235,19 +229,19 @@ function Recount:BroadcastLazySync()
 		if combatant and combatant.lazysync or Recount.SyncDebug then
 			-- Sync self
 			if serialdata then
-				Recount:SendCommMessage("RECOUNT",serialdata,"WHISPER",name) 
+				SendSync(serialdata,"WHISPER",name)
 			end
 
 			-- Sync pets
 			for i=1,#serialpetdata do
 				--Recount:Print("Pet"..i..": "..serialpetdata[i])
-				Recount:SendCommMessage("RECOUNT",serialpetdata[i],"WHISPER",name) 
+				SendSync(serialpetdata[i],"WHISPER",name)
 			end
 		
 			-- Sync bosses
 			for i=1,#serialbossdata do
 				--Recount:Print("Boss"..i..": "..serialbossdata[i])
-				Recount:SendCommMessage("RECOUNT",serialbossdata[i],"WHISPER",name)
+				SendSync(serialbossdata[i],"WHISPER",name)
 			end
 			
 			-- Done syncing, thank you very much.
@@ -256,8 +250,8 @@ function Recount:BroadcastLazySync()
 		end
 	end
 
-	if GetNumRaidMembers() > 0 then
-		for i = 1, GetNumRaidMembers(), 1 do --GetNumRaidMembers()
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do
 			if UnitExists("raid"..i) then
 				local name, realm = UnitName("raid"..i)
 				
@@ -267,25 +261,25 @@ function Recount:BroadcastLazySync()
 					if combatant and combatant.lazysync and name~= Recount.PlayerName and UnitIsConnected(name) then -- We don't sync with self
 						-- Sync self
 						if serialdata then
-							Recount:SendCommMessage("RECOUNT",serialdata,"WHISPER",name)
+							SendSync(serialdata,"WHISPER",name)
 						end
 
 						-- Sync pets
 						for i=1,#serialpetdata do
-							Recount:SendCommMessage("RECOUNT",serialpetdata[i],"WHISPER",name) 
+							SendSync(serialpetdata[i],"WHISPER",name)
 						end
 					
 						-- Sync bosses
 						for i=1,#serialbossdata do
-							Recount:SendCommMessage("RECOUNT",serialbossdata[i],"WHISPER",name)
+							SendSync(serialbossdata[i],"WHISPER",name)
 						end
 						combatant.lazysync = nil				
 					end
 				end
 			end
 		end
-	elseif GetNumPartyMembers() > 0 then
-		for i = 1, GetNumPartyMembers(), 1 do 
+	elseif IsInGroup() then
+		for i = 1, GetNumSubgroupMembers() do
 			if UnitExists("party"..i) then
 				local name, realm = UnitName("party"..i)
 				if Recount.VerNum and Recount.VerNum[name] and not realm then -- Elsia: Only sync if we have a valid version, and on same realm
@@ -293,19 +287,19 @@ function Recount:BroadcastLazySync()
 					if combatant and combatant.lazysync and name~= Recount.PlayerName and UnitIsConnected(name) then -- We don't sync with self
 						-- Sync self
 						if serialdata then
-							Recount:SendCommMessage("RECOUNT",serialdata,"WHISPER",name) 
+							SendSync(serialdata,"WHISPER",name)
 						end
 
 						-- Sync pets
 						for i=1,#serialpetdata do
 							--Recount:Print("Pet"..i..": "..serialpetdata[i])
-							Recount:SendCommMessage("RECOUNT",serialpetdata[i],"WHISPER",name) 
+							SendSync(serialpetdata[i],"WHISPER",name)
 						end
 					
 						-- Sync bosses
 						for i=1,#serialbossdata do
 							--Recount:Print("Boss"..i..": "..serialbossdata[i])
-							Recount:SendCommMessage("RECOUNT",serialbossdata[i],"WHISPER",name)
+							SendSync(serialbossdata[i],"WHISPER",name)
 						end
 						combatant.lazysync = nil				
 					end
@@ -330,10 +324,10 @@ local syncin = {}
 function Recount:OnCommReceive(prefix, Msgs, distribution, target)
 	if distribution == "WHISPER" then
 		local worked, cmd, owner, name
-		worked, cmd,owner,name,syncin["Damage"],syncin["DamageTaken"],syncin["Healing"],syncin["OverHealing"],syncin["HealingTaken"],syncin["ActiveTime"] = Recount:Deserialize(Msgs)
+		worked, cmd,owner,name,syncin["Damage"],syncin["DamageTaken"],syncin["Healing"],syncin["Overhealing"],syncin["HealingTaken"],syncin["ActiveTime"] = Recount:Deserialize(Msgs)
 		if worked == true then
 			if cmd == "PU" then -- Player Update
-				Recount:DPrint(cmd .." "..owner.." "..name.." "..(syncin["Damage"] or "nil").." "..(syncin["DamageTaken"] or "nil").." "..(syncin["Healing"] or "nil").." "..(syncin["OverHealing"] or "nil").." "..(syncin["HealingTaken"] or "nil").." "..(syncin["ActiveTime"] or "nil"))
+				Recount:DPrint(cmd .." "..owner.." "..name.." "..(syncin["Damage"] or "nil").." "..(syncin["DamageTaken"] or "nil").." "..(syncin["Healing"] or "nil").." "..(syncin["Overhealing"] or "nil").." "..(syncin["HealingTaken"] or "nil").." "..(syncin["ActiveTime"] or "nil"))
 				if type(name)~="number" and (not Recount.VerNum[owner] or Recount.VerNum[owner]>=MinimumV) then
 					local combatant = dbCombatants[name]
 					if not combatant then
@@ -369,7 +363,7 @@ function Recount:OnCommReceive(prefix, Msgs, distribution, target)
 					end
 				end
 			elseif cmd == "PS" then -- Player data set (when first meeting up)
-				Recount:DPrint(cmd .." "..owner.." "..name.." "..(syncin["Damage"] or "nil").." "..(syncin["DamageTaken"] or "nil").." "..(syncin["Healing"] or "nil").." "..(syncin["OverHealing"] or "nil").." "..(syncin["HealingTaken"] or "nil").." "..(syncin["ActiveTime"] or "nil"))
+				Recount:DPrint(cmd .." "..owner.." "..name.." "..(syncin["Damage"] or "nil").." "..(syncin["DamageTaken"] or "nil").." "..(syncin["Healing"] or "nil").." "..(syncin["Overhealing"] or "nil").." "..(syncin["HealingTaken"] or "nil").." "..(syncin["ActiveTime"] or "nil"))
 				if type(name)~="number" and (not Recount.VerNum[owner] or Recount.VerNum[owner]>=MinimumV) then
 					local combatant = dbCombatants[name]
 					if not combatant then
@@ -451,14 +445,24 @@ function Recount:OnCommReceive(prefix, Msgs, distribution, target)
 	end
 end
 
+local function RegisterSyncPrefix(prefix)
+	if not IsAddonMessagePrefixRegistered(prefix) then
+		RegisterAddonMessagePrefix(prefix)
+	end
+end
+
 function Recount:ConfigComm()
 	Recount.VerTable={}
 	Recount.VerNum={}
 
-	Recount:RegisterComm("RECOUNT", "OnCommReceive")	
+	RegisterSyncPrefix("RECOUNT")
+	for i = 1, 3 do
+		pcall(RegisterSyncPrefix, "RECOUNT"..string.char(i))
+	end
+	Recount:RegisterComm("RECOUNT", "OnCommReceive")
 	Recount:RequestVersion()
 	
-	if Recount.SyncDebug and GetNumPartyMembers() == 0 and GetNumRaidMembers() ==0 then
+	if Recount.SyncDebug and not IsInGroup() then
 		local owner = Recount.PlayerName or UnitName("player")
 		local version = Recount.Version 
 		Recount.VerTable=Recount.VerTable or {} -- Elsia: This really shouldn't happen but it does!
@@ -490,25 +494,18 @@ function Recount:FreeComm()
 end
 
 function Recount:FlagSync()
-	if GetNumRaidMembers() > 0 then
-		for i = 1, GetNumRaidMembers(), 1 do 
-			if UnitExists("raid"..i) then
-				dbCombatants[UnitName("raid"..i)].lazysync = true
-				Recount.lazysync = true
-			end
-		end
-	elseif GetNumPartyMembers() > 0 then
-		for i = 1, GetNumPartyMembers(), 1 do 
-			if UnitExists("party"..i) then
-				dbCombatants[UnitName("party"..i)].lazysync = true
-				Recount.lazysync = true
-			end
+	local unit, _, count = Recount:GetGroupUnits()
+	for i = 1, count do
+		local combatant = dbCombatants[UnitName(unit..i)]
+		if combatant then
+			combatant.lazysync = true
+			Recount.lazysync = true
 		end
 	end
 end
 
 function Recount:SendReset()
-	Recount:SendCommMessage("RECOUNT",Recount:Serialize("RS",Recount.PlayerName),"RAID")
+	SendSync(Recount:Serialize("RS",Recount.PlayerName),"RAID")
 	Recount:ResetLazySyncData(Recount.PlayerName)
 end
 
@@ -528,16 +525,16 @@ function Recount:SendVersion(target)
 	if target then
 		local _, realm = UnitName(target)
 		if UnitIsConnected(target) and not realm then
-			Recount:SendCommMessage("RECOUNT",Recount:Serialize("VS",Recount.PlayerName,Recount.Version),"WHISPER",target)
+			SendSync(Recount:Serialize("VS",Recount.PlayerName,Recount.Version),"WHISPER",target)
 			Recount:SendSelf(target)
 		end
 	else
-		Recount:SendCommMessage("RECOUNT",Recount:Serialize("VS",Recount.PlayerName,Recount.Version),"RAID")
+		SendSync(Recount:Serialize("VS",Recount.PlayerName,Recount.Version),"RAID")
 	end
 end
 
 function Recount:RequestVersion()
-	Recount:SendCommMessage("RECOUNT",Recount:Serialize("VQ",Recount.PlayerName,Recount.Version),"RAID")
+	SendSync(Recount:Serialize("VQ",Recount.PlayerName,Recount.Version),"RAID")
 end
 
 --[[function Recount:SetSyncAmount(who, type, amount)

@@ -24,8 +24,6 @@ local UnitName = UnitName
 local UnitGUID = UnitGUID
 local GetTime = GetTime
 local UnitIsFriend = UnitIsFriend
-local GetNumRaidMembers = GetNumRaidMembers
-local GetNumPartyMembers = GetNumPartyMembers
 
 local type = type
 local pairs = pairs
@@ -289,6 +287,7 @@ local Default_Profile={
 				["SHAMAN"] = { r = 0.14, g = 0.35, b = 1.0, a=1 },
 				["WARRIOR"] = { r = 0.78, g = 0.61, b = 0.43, a=1 },
 				["DEATHKNIGHT"] = { r = 0.77, g = 0.12, b = 0.23, a=1 },
+				["MONK"] = { r = 0, g = 1, b = 0.59, a=1 },
 				["PET"] = { r = 0.09, g = 0.61, b = 0.55, a=1 },
 --				["GUARDIAN"] = { r = 0.61, g = 0.09, b = 0.09 },
 				["MOB"] = { r = 0.58, g = 0.24, b = 0.63, a=1 },
@@ -413,6 +412,7 @@ local Default_Profile={
 			arena=true,
 			party=true,
 			raid=true,
+			scenario=true,
 		},
 		GroupFilters={
 			[1]=true, -- Solo
@@ -863,6 +863,7 @@ function Recount:ResetData()
 		Recount.DetailWindow:Hide()
 	end
 
+	Recount:ClearAbsorbState()
 	for k,v in pairs(dbCombatants) do
 		Recount:DeleteGuardianOwnerByGUID(dbCombatants[k])
 		dbCombatants[k]=nil
@@ -881,7 +882,7 @@ function Recount:ResetData()
 		Recount:RefreshMainWindow()
 	end
 
-	if #Recount.db2.FoughtWho > 0 then
+	if Recount.db.profile.EnableSync and #Recount.db2.FoughtWho > 0 then
 		Recount:SendReset() -- Elsia: Sync the reset if we actually fought something
 	end
  
@@ -1086,51 +1087,19 @@ local FlagsToUnitID =
 }
 
 function Recount:FindPetUnitFromFlags(unitFlags, unitGUID)
-	assert(bit_band(unitFlags,COMBATLOG_OBJECT_TYPE_PET))
-	if bit_band(unitFlags,COMBATLOG_OBJECT_TYPE_PET)==0 then -- Elsia: Has to be a pet. Guardians don't yet have unitids
-		return
+	if not unitGUID or unitGUID == "" or bit_band(unitFlags, COMBATLOG_OBJECT_TYPE_PET) == 0 then return end
+	if UnitGUID("pet") == unitGUID then return "pet" end
+	local _, pet, count = Recount:GetGroupUnits()
+	for i = 1, count do
+		if UnitGUID(pet..i) == unitGUID then return pet..i end
 	end
-	
-	-- Check for my pet
-	if bit_band(unitFlags,COMBATLOG_OBJECT_TYPE_PET)~=0 and bit_band(COMBATLOG_OBJECT_AFFILIATION_MINE)~=0 then
-		return "pet" -- Elsia: My pet is easy
-	end
-
-	local vGUID
-	
-	-- Check for raid and party pets.
-	if bit_band(unitFlags,COMBATLOG_OBJECT_TYPE_PET)~=0 and bit_band(unitFlags,COMBATLOG_OBJECT_AFFILIATION_PARTY+COMBATLOG_OBJECT_AFFILIATION_RAID+COMBATLOG_OBJECT_AFFILIATION_MINE)~=0 then
-		if bit_band(unitFlags,COMBATLOG_OBJECT_AFFILIATION_RAID)~=0 then
-			local Num=GetNumRaidMembers() 
-			if Num>0 then
-				for i=1,Num do
-					if vGUID == UnitGUID("raidpet"..i) then
-						return "raidpet"..i
-					end
-				end
-			end
-		elseif bit_band(unitFlags,COMBATLOG_OBJECT_AFFILIATION_PARTY)~=0 then
-			local Num=GetNumPartyMembers()
-			if Num>0 then
-				for i=1,Num do
-					if vGUID == UnitGUID("partypet"..i) then
-						return "partypet"..i
-					end
-				end
-			end
-		end
-	end
-	
-	assert(false) -- This should never happen
-	
-	return nil
 end
 
 function Recount:FindUnitFromFlags(unitname,unitFlags)
 -- Elisa: This check excludes pets.
 
 	if bit_band(unitFlags,COMBATLOG_OBJECT_TYPE_PLAYER)~=0 and bit_band(unitFlags,COMBATLOG_OBJECT_AFFILIATION_PARTY+COMBATLOG_OBJECT_AFFILIATION_RAID+COMBATLOG_OBJECT_AFFILIATION_MINE)~=0 then
-		return unitname -- Elsia: Covers all non-pet players in raid
+		return Recount:GetUnitIDFromName(unitname) or unitname
 	end
 
 	-- This returns all target-inferable units from flags.
@@ -1146,49 +1115,11 @@ function Recount:FindUnitFromFlags(unitname,unitFlags)
 	return nil
 end
 
-Recount.ElementalMobID = {
-	[15430] = "3BF8", -- Earth elemental totem and it's greater elemental
-	[15439] = "3C4E" -- Fire elemental totem
-}
-
-local gopts = {}
-
-function Recount:AddGreaterElemental(opts)
-	
-	local nameGUID, petName, nameFlags, ownerGUID, owner, ownerFlags = unpack(opts)
-
-	--Recount:Print(nameGUID)
-	
-	local newguid1 = tonumber(nameGUID:sub(-1-5,-1),16)+1
-	local mobid = tonumber(nameGUID:sub(3+6,3+9),16)
-	local newguid2 = tonumber(nameGUID:sub(3,3+5),16)
-	local nameGUID2 = string_format("0x%06X",newguid2)..Recount.ElementalMobID[mobid]..string_format("%06X",newguid1)
-	--Recount:Print(mobid.." "..nameGUID.." "..nameGUID2)
-	
-	RecountTempTooltip:SetOwner(UIParent, "ANCHOR_NONE")
-	RecountTempTooltip:ClearLines()
-	RecountTempTooltip:SetHyperlink("unit:" .. nameGUID2)	
-
-	if RecountTempTooltip:NumLines() > 0 then
-		petName = getglobal("RecountTempTooltipTextLeft1"):GetText()
-		nameGUID = nameGUID2
-		--Recount:Print("Adding Guardian: "..petName.." "..nameGUID)
-		Recount:AddPetCombatant(nameGUID, petName, nameFlags, ownerGUID, owner, ownerFlags)
-	--else
-	--	Recount:Print("Eek: ".. RecountTempTooltip:NumLines())
-	end
-end
-
 function Recount:ScanGUIDTooltip(nameGUID)
-	local newguid1 = tonumber(nameGUID:sub(-1-5,-1),16)
-	local mobid = tonumber(nameGUID:sub(3+6,3+9),16)
-	local newguid2 = tonumber(nameGUID:sub(3,3+5),16)
-	local nameGUID2 = string_format("0x%06X",newguid2)..string_format("%04X",mobid)..string_format("%06X",newguid1)
-	Recount:Print(mobid.." "..nameGUID.." "..nameGUID2)
-
+	if not nameGUID or nameGUID == "" then return end
 	RecountTempTooltip:SetOwner(UIParent, "ANCHOR_NONE")
 	RecountTempTooltip:ClearLines()
-	RecountTempTooltip:SetHyperlink("unit:" .. nameGUID2)	
+	RecountTempTooltip:SetHyperlink("unit:" .. nameGUID)
 	
 	local tooltipName = "RecountTempTooltip"
 
@@ -1222,43 +1153,31 @@ function Recount:GetGuardianOwnerByGUID(nameGUID)
 end
 
 function Recount:TrackGuardianOwnerByGUID(owner, name, nameGUID)
-
+	if not nameGUID or nameGUID == "" then return end
 	owner.GuardianReverseGUIDs = owner.GuardianReverseGUIDs or {}
 	Recount.GuardianOwnerGUIDs = Recount.GuardianOwnerGUIDs or {}
-
-	local oldGUID = owner.GuardianReverseGUIDs and owner.GuardianReverseGUIDs[name] and type(owner.GuardianReverseGUIDs[name])~="string"
-	local latestGuardian = 0
-	
-	if not oldGUID then
-	    owner.GuardianReverseGUIDs[name] = {}
-		owner.GuardianReverseGUIDs[name].LatestGuardian = 0
-		owner.GuardianReverseGUIDs[name].GUIDs =  {}
-		owner.GuardianReverseGUIDs[name].GUIDs[latestGuardian] = nameGUID
-		Recount.GuardianOwnerGUIDs[nameGUID]=owner.Name
-	else
-		if not owner.GuardianReverseGUIDs[name].LatestGuardian then
-		   owner.GuardianReverseGUIDs[name].LatestGuardian = 0
-		   owner.GuardianReverseGUIDs[name].GUIDs =  {}
-		end
-
-		latestGuardian = owner.GuardianReverseGUIDs[name].LatestGuardian+1
-
-		owner.GuardianReverseGUIDs[name].GUIDs[latestGuardian] = nameGUID
-		if latestGuardian > 12 then -- Elsia: Max guardians set to 20 for now: edit, reduced to 12 to improve performance
-		   latestGuardian = 0
-		end
-		owner.GuardianReverseGUIDs[name].LatestGuardian = latestGuardian
-		Recount.GuardianOwnerGUIDs[nameGUID]=owner.Name
+	local entry = owner.GuardianReverseGUIDs[name]
+	if type(entry) ~= "table" or not entry.GUIDs then
+		entry = {GUIDs = {}, LatestGuardian = 0}
+		owner.GuardianReverseGUIDs[name] = entry
 	end
+	local index = (entry.LatestGuardian or 0) % 12 + 1
+	local previous = entry.GUIDs[index]
+	if previous and Recount.GuardianOwnerGUIDs[previous] == owner.Name then
+		Recount.GuardianOwnerGUIDs[previous] = nil
+	end
+	entry.LatestGuardian = index
+	entry.GUIDs[index] = nameGUID
+	Recount.GuardianOwnerGUIDs[nameGUID] = owner.Name
 end
 
 function Recount:DeleteGuardianOwnerByGUID(owner)
-	if owner.GuardianReverseGUIDs then
-
-		for k,v in pairs(owner.GuardianReverseGUIDs) do
-			if Recount.GuardianOwnerGUIDs and owner.GuardianReverseGUIDs[v] and owner.GuardianReverseGUIDs[v].GUIDs then
-			   	for i,v2 in ipairs(owner.GuardianReverseGUIDs[v].GUIDs) do
-				    Recount.GuardianOwnerGUIDs[v2] = nil
+	if not owner.GuardianReverseGUIDs or not Recount.GuardianOwnerGUIDs then return end
+	for _, entry in pairs(owner.GuardianReverseGUIDs) do
+		if type(entry) == "table" and entry.GUIDs then
+			for _, petGUID in pairs(entry.GUIDs) do
+				if Recount.GuardianOwnerGUIDs[petGUID] == owner.Name then
+					Recount.GuardianOwnerGUIDs[petGUID] = nil
 				end
 			end
 		end
@@ -1289,46 +1208,15 @@ function Recount:IsFriendlyFire(srcFlags,dstFlags)
 end
 	
 function Recount:AddPetCombatant(nameGUID, petName, nameFlags, ownerGUID, owner, ownerFlags)
-	local name=petName.." <"..owner..">"
-	local combatant=dbCombatants[name] or {}
-	
-	if bit_band(ownerFlags, COMBATLOG_OBJECT_AFFILIATION_MINE+COMBATLOG_OBJECT_AFFILIATION_PARTY+COMBATLOG_OBJECT_AFFILIATION_RAID+COMBATLOG_OBJECT_REACTION_FRIENDLY)==0 then
-		--return -- Elsia: We only keep affiliated or friendly pets. These flags can be horribly wrong unfortunately
+	local inherited = Recount:GetGuardianOwnerByGUID(ownerGUID)
+	if inherited and dbCombatants[inherited] then
+		owner = inherited
+		ownerGUID = dbCombatants[owner].GUID
 	end
-	
-	if petName:match("<(.-)>") or owner:match("<(.-)>") then
-		--Recount:DPrint(petName.." : "..owner.." !Double owner detected! Please report the trace below")
-		--Recount:DPrint(debugstack(2, 3, 2))
-			
-		
-	end
-	
-	local inheritowner = Recount:GetGuardianOwnerByGUID(ownerGUID)
-	if inheritowner then -- This should only happen for pets of pets such as greater elementals
-		owner = inheritowner 
-	end
-	
-	--local elementschool = petName:match("(.*) Elemental Totem")
-	--Recount:Print(petName.." "..(elementschool or "nil").." "..nameGUID:sub(3,-1))
---	if bit_band(nameFlags, COMBATLOG_OBJECT_TYPE_GUARDIAN) then
---[[		local mobid = tonumber(nameGUID:sub(3+6,3+9),16) -- Removed this for inheritance testing
-		if Recount.ElementalMobID[mobid] then -- This really summoned a greater fire elemental totem, which is what we really care about.
-
-			--Recount:Print("Elem!")
-			gopts = {nameGUID, petName, nameFlags, ownerGUID, owner, ownerFlags }
-			Recount:ScheduleTimer("AddGreaterElemental", 0.2, gopts)
-		--else
-			--Recount:Print(mobid)
-		end--]]
-		if dbCombatants[owner] then -- We have a valid stored owner.
-			Recount:TrackGuardianOwnerByGUID(dbCombatants[owner], petName, nameGUID)
-		else
-			Recount:SetOwner(combatant,name,owner,ownerGUID,ownerFlags)
-			if dbCombatants[owner] then -- We have a valid stored owner.
-				Recount:TrackGuardianOwnerByGUID(dbCombatants[owner], petName, nameGUID)
-			end
-		end
---	end
+	local name = petName.." <"..owner..">"
+	local combatant = dbCombatants[name] or {}
+	Recount:SetOwner(combatant, name, owner, ownerGUID, ownerFlags)
+	Recount:TrackGuardianOwnerByGUID(dbCombatants[owner], petName, nameGUID)
 
 	combatant.GUID=nameGUID
 	combatant.LastFlags=nameFlags
@@ -1339,7 +1227,6 @@ function Recount:AddPetCombatant(nameGUID, petName, nameFlags, ownerGUID, owner,
 	end
 	
 	combatant.Name=petName
-	Recount:SetOwner(combatant,name,owner,ownerGUID,ownerFlags)
 	combatant.type="Pet"
 	combatant.enClass="PET"
 
@@ -1356,7 +1243,8 @@ function Recount:AddPetCombatant(nameGUID, petName, nameFlags, ownerGUID, owner,
 	
 	combatant.LastFightIn=Recount.db2.FightNum
 	combatant.UnitLockout=Recount.CurTime
-	
+	combatant.Fights = {}
+	dbCombatants[name] = combatant
 end
 
 function Recount:AddCombatant(name,owner,nameGUID,nameFlags,ownerGUID)
@@ -1392,13 +1280,8 @@ function Recount:AddCombatant(name,owner,nameGUID,nameFlags,ownerGUID)
 		Recount:SetOwner(combatant,name,owner,ownerGUID, Recount:CreateOwnerFlags(nameFlags))
 		combatant.type="Pet"
 		combatant.enClass="PET"
-		combatant.level=1
---		combatant.unit = Recount:FindPetUnitFromFlags(nameFlags, nameGUID)
---		if combatant.unit then
---			combatant.level = UnitLevel(combatant.unit)
---		else
---			combatant.level=dbCombatants[owner].level -- Elsia: For guardians and other unidentifiable unitid pets, assume the owner level (heuristic)
---		end
+		combatant.unit = Recount:FindPetUnitFromFlags(nameFlags, nameGUID)
+		combatant.level = combatant.unit and UnitLevel(combatant.unit) or dbCombatants[owner].level or 1
 	else
 	-- Handle non-pet units
 		combatant.Name=name
@@ -1434,6 +1317,10 @@ function Recount:AddCombatant(name,owner,nameGUID,nameFlags,ownerGUID)
 					end
 				end
 			else
+				combatant.type = "Pet"
+				combatant.enClass = "PET"
+				combatant.unit = Recount:FindPetUnitFromFlags(nameFlags, nameGUID)
+				combatant.level = combatant.unit and UnitLevel(combatant.unit) or 1
 				--Recount:Print("Got non-player grouped entity: "..name) -- Elsia: This proves to be pets!
 				--Recount:Print(debugstack(2, 3, 2))
 			end
@@ -1516,7 +1403,7 @@ function Recount:GroupCheck()
 	Recount.LastGroupCheck=gettime+0.25
 
 	for k,v in pairs(dbCombatants) do
-	   if k ~= Recount.PlayerName then
+	   if k ~= Recount.PlayerName and (v.type == "Grouped" or v.type == "Ungrouped") then
 	      local Unit = Recount:GetUnitIDFromName(k)
 
 	      --Recount:Print(k.." "..(v.type or "nil").." "..(v.enClass or "nil"))
@@ -1605,18 +1492,17 @@ function Recount:IsTimeDataActive()
 end
 
 function Recount:TimeTick()
+	local Time=time()
+	Recount.CurTime=Time
+	Recount.UnitLockout=Time-5
 	if not Recount.db.profile.GlobalDataCollect or not Recount.CurrentDataCollect then
 		return
 	end
-	
-	local Time=time()
 
 	--First check if combat status changed
 	if Recount.InCombat then
 	   Recount:CheckCombat(Time)
 	end
-	Recount.CurTime=Time
-	Recount.UnitLockout=Time-5
 
 	if Recount.TickTimeData then
 	   local TimeCheck=Time-FilterSize-1
@@ -1756,13 +1642,15 @@ end
 function Recount:LeaveCombat(Time)
 
 	if Recount.db.profile.MainWindow.AutoHide then
-		Recount.RefreshMainWindow()
+		Recount:RefreshMainWindow()
 		Recount.MainWindow:Show()
 	end
 
 	--Did we actually fight someone?
 	Recount.InCombat=false
+	Recount:ClearAbsorbState(true)
 	if (Recount.FightingWho=="") then
+		Recount.Fights:CopyCurrentFights()
 		return
 	end
 
@@ -1835,7 +1723,9 @@ function Recount:HandleProfileChanges()
 
 	Recount:SetBarTextures(Recount.db.profile.BarTexture)
 	Recount:RestoreMainWindowPosition(Recount.db.profile.MainWindow.Position.x,Recount.db.profile.MainWindow.Position.y,Recount.db.profile.MainWindow.Position.w,Recount.db.profile.MainWindow.Position.h)
-	Recount:ResizeMainWindow()
+	Recount:BarsChanged()
+	Recount:SetupMainWindow()
+	Recount:UpdateZoneGroupFilter()
 	Recount:FullRefreshMainWindow()
 	Recount:SetupMainWindowButtons()
 
@@ -1874,7 +1764,7 @@ function Recount:InitCombatData()
 	Recount.db2.combatants = Recount.db2.combatants or {}
 	Recount.db2.CombatTimes = Recount.db2.CombatTimes or {}
 	Recount.db2.FoughtWho = Recount.db2.FoughtWho or {}
-	
+	Recount.db2.FightNum = Recount.db2.FightNum or 0
 end
 
 function Recount.LocalizeCombatants()
@@ -1969,7 +1859,7 @@ function Recount:OnInitialize()
 	end
 	
 	Recount.PlayerName=UnitName("player")
-	Recount.PlayerGUID=nil
+	Recount.PlayerGUID=UnitGUID("player")
 	Recount.PlayerLevel=UnitLevel("player")
 
 --	Recount.GuardiansGUIDs={} -- No need to db, guardians are not persistent GUIDs
@@ -2004,12 +1894,8 @@ function Recount:OnEnable(first)
 	--Recount:RegisterEvent("Threat_Activate") -- Elsia: Threat-1.0 deactivated until Threat-2.0 is ready.
 	--Recount:RegisterEvent("Threat_Deactivate")
 
---	Recount:RegisterEvent("UNIT_PET")
---	Recount:RegisterEvent("PLAYER_PET_CHANGED")
-
 	Recount:RegisterEvent("ZONE_CHANGED_NEW_AREA","DetectInstanceChange") -- Elsia: This is needed for zone change deletion and collection
 	Recount:RegisterEvent("PLAYER_ENTERING_WORLD","DetectInstanceChange") -- Attempt to fix Onyxia instance entrance which isn't a new zone.
---	Recount:RegisterEvent("WORLD_MAP_NAME_UPDATE","DetectInstanceChange")
 	
 	Recount:DetectInstanceChange() -- Elsia: We need to do this regardless for Zone filtering.
 

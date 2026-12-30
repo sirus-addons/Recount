@@ -32,18 +32,13 @@ function Recount.TestCLLoad(load)
    
    timestamp = GetTime()
    eventtype = "SWING_DAMAGE"
-   srcGUID = 0x00000000007DB5FD
-   srcName = "Renetta"
-   srcFlags = 0x511
-   dstGUID = 0xF530005DDA2EA33A
-   --dstName = "Fanggore Worg"
-   dstName = "Archimonde"
-   dstFlags = 0x10a48
+   if not UnitExists("target") then return end
+   srcGUID, srcName, srcFlags = UnitGUID("player"), UnitName("player"), 0x511
+   dstGUID, dstName, dstFlags = UnitGUID("target"), UnitName("target"), 0x10a48
    local earg1,earg2,earg3,earg4,earg5,earg6,earg7,earg8,earg9= 158,0,1,0,0,0,nil,nil,nil
    for i=1,load do
-      Recount:CombatLogEvent(_,timestamp, eventtype, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags,earg1,earg2,earg3,earg4,earg5,earg6,earg7,earg8,earg9)
-      Recount:CombatLogEvent(_,timestamp, eventtype, dstGUID, dstName, dstFlags, srcGUID, srcName, srcFlags,earg1,earg2,earg3,earg4,earg5,earg6,earg7,earg8,earg9)
---      3/7 17:29:14.878  SWING_DAMAGE,0xF530005DDA2EA33A,"Fanggore Worg",0x10a48,0x00000000007DB5FD,"Renetta",0x511,158,0,1,0,0,0,nil,nil,nil
+      Recount:CombatLogEvent(_,timestamp, eventtype, false, srcGUID, srcName, srcFlags, 0, dstGUID, dstName, dstFlags, 0, earg1,earg2,earg3,earg4,earg5,earg6,earg7,earg8,earg9)
+      Recount:CombatLogEvent(_,timestamp, eventtype, false, dstGUID, dstName, dstFlags, 0, srcGUID, srcName, srcFlags, 0, earg1,earg2,earg3,earg4,earg5,earg6,earg7,earg8,earg9)
 
    end
 end

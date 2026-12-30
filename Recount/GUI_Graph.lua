@@ -1019,16 +1019,16 @@ function Recount:CreateGraphWindow()
 							end
 						end)
 
-	theFrame.GraphBackground:SetScript("OnMouseUp", function(this) 
+	theFrame.GraphBackground:SetScript("OnMouseUp", function(this, button)
 							if Recount.GraphWindow.Dragging then
 								Recount.GraphWindow.Dragging=false
 								return
 							end
-							if GetMouseButtonClicked()=="RightButton" then
+							if button=="RightButton" then
 								Recount.TimeRangeSet=false
 								me:RefreshGraph()
 								Recount:GraphRefreshCombat()
-							elseif GetMouseButtonClicked()=="LeftButton" then
+							elseif button=="LeftButton" then
 								local sX=this:GetCenter()
 								local Scale=this:GetEffectiveScale()
 								local mX=GetCursorPosition()

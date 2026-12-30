@@ -112,7 +112,7 @@ function Recount:SetupBar(row)
 	row.StatusBar:Show()
 
 	row.LeftText=row.StatusBar:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-	row.LeftText:SetPoint("LEFT", row.StatusBar,"LEFT",2)
+	row.LeftText:SetPoint("LEFT", row.StatusBar,"LEFT",2,0)
 	row.LeftText:SetJustifyH("LEFT")
 	row.LeftText:SetText("Test")
 	row.LeftText:SetTextColor(1,1,1,1)
@@ -120,7 +120,7 @@ function Recount:SetupBar(row)
 	Recount:AddFontString(row.LeftText)
 	
 	row.RightText=row.StatusBar:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-	row.RightText:SetPoint("RIGHT", row.StatusBar,"RIGHT",-2)
+	row.RightText:SetPoint("RIGHT", row.StatusBar,"RIGHT",-2,0)
 	row.RightText:SetJustifyH("RIGHT")
 	row.RightText:SetText("0")
 	row.RightText:SetTextColor(1,1,1,1)
@@ -296,8 +296,10 @@ function me:FixRow(i)
 
 	local LText=row.LeftText:GetText()
 	
-	while row.LeftText:GetStringWidth()>MaxNameWidth do
-		LText=strsub(LText,1,#LText-1)
+	while LText and #LText > 0 and row.LeftText:GetStringWidth()>MaxNameWidth do
+		local shorter, removed = LText:gsub("[\001-\127\194-\244][\128-\191]*$", "")
+		if removed == 0 then break end
+		LText = shorter
 		row.LeftText:SetText(LText.."...")
 	end
 end
@@ -370,7 +372,7 @@ function me:SetBar(num,left,right,value,colorgroup, colorclass ,clickData,clickF
 	   end
 	   
 
-	   Row.StatusBar:SetVertexColor(Recount.db.profile.Colors.Bar["Bar Text"].r,Recount.db.profile.Colors.Bar["Bar Text"].g,Recount.db.profile.Colors.Bar["Bar Text"].b,Recount.db.profile.Colors.Bar["Bar Text"].a);
+	   Row.StatusBar:SetStatusBarColor(Recount.db.profile.Colors.Bar["Bar Text"].r,Recount.db.profile.Colors.Bar["Bar Text"].g,Recount.db.profile.Colors.Bar["Bar Text"].b,Recount.db.profile.Colors.Bar["Bar Text"].a)
 	else
 	   if colorgroup and colorclass and type(colorclass)=="string" then
 	      Recount.Colors:UnregisterItem(Row.StatusBar)
@@ -409,9 +411,41 @@ end
 	self:SetStatusBarColor(r,g,b,1)
 end]]
 
+local function layoutHeader(frame)
+	local closeWidth = frame.CloseButton:GetWidth() + 4
+	local controls, visible = 0, false
+	for key in pairs(Recount.db.profile.MainWindow.Buttons) do
+		if key ~= "CloseButton" and frame[key] then
+			controls = controls + frame[key]:GetWidth()
+			visible = visible or frame[key]:IsShown()
+		end
+	end
+	local width = frame:GetWidth() - closeWidth - 10
+	local stacked = visible and width - controls < 160
+	frame.Title:SetWidth(math_max(1, width - (stacked and 0 or controls)))
+	if frame.stackedHeader ~= stacked then
+		frame.stackedHeader = stacked
+		frame.RightButton:ClearAllPoints()
+		if stacked then
+			frame.RightButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -5, -31)
+		else
+			frame.RightButton:SetPoint("RIGHT", frame.CloseButton, "LEFT", 0, 0)
+		end
+	end
+	return stacked and 50 or 32
+end
+
 function Recount:ResizeMainWindow()
+	local header = layoutHeader(Recount.MainWindow)
 	--How many bars do we have now?
-	local Bars=math_floor((Recount.MainWindow:GetHeight()-32.95)/(Recount.db.profile.MainWindow.RowHeight+Recount.db.profile.MainWindow.RowSpacing))
+	local settings = Recount.db.profile.MainWindow
+	local rowSize = settings.RowHeight + settings.RowSpacing
+	local minimum = math_max(63, header + 1 + rowSize * (settings.HideTotalBar and 1 or 2))
+	Recount.MainWindow:SetMinResize(140, minimum)
+	if Recount.MainWindow:GetHeight() < minimum then
+		Recount.MainWindow:SetHeight(minimum)
+	end
+	local Bars=math_floor((Recount.MainWindow:GetHeight()-header-0.95)/rowSize)
 	
 	local minbar
 	
@@ -422,6 +456,7 @@ function Recount:ResizeMainWindow()
 		minbar = 1
 		if Recount.MainWindow.Rows[0] then Recount.MainWindow.Rows[0]:Hide() end
 	end
+	Bars = math_max(1, Bars)
 
 
 	if not Recount.db.profile.MainWindow.HideTotalBar and not Recount.MainWindow.Rows[0] then -- Elsia: Create Total Bar
@@ -443,6 +478,7 @@ function Recount:ResizeMainWindow()
 	for i=minbar,Bars do
 		Recount.MainWindow.Rows[i]:Show()
 		Recount.MainWindow.Rows[i]:SetWidth(CurWidth)
+		Recount.MainWindow.Rows[i]:SetPoint("TOPLEFT", Recount.MainWindow, "TOPLEFT", 2, -header - rowSize * (i - minbar))
 	end
 
 	Recount.MainWindow.CurRows=Bars
@@ -476,6 +512,19 @@ function Recount:CreateMainWindow()
 	theFrame.TitleClick=CreateFrame("FRAME",nil,theFrame)
 	theFrame.TitleClick:SetAllPoints(theFrame.Title)
 	theFrame.TitleClick:EnableMouse(true)
+	theFrame.Title:SetJustifyH("LEFT")
+	theFrame.Title:SetWordWrap(false)
+	theFrame.TitleClick:SetScript("OnEnter", function(self)
+		local title = self:GetParent().Title
+		if title:IsTruncated() then
+			GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+			GameTooltip:SetText(title:GetText())
+			GameTooltip:Show()
+		end
+	end)
+	theFrame.TitleClick:SetScript("OnLeave", function(self)
+		if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+	end)
 	theFrame.TitleClick:SetScript("OnMouseDown",function(self,button) 
 							if button=="RightButton" then
 								Recount:ModeDropDownOpen(self)
@@ -618,9 +667,9 @@ function Recount:SetupMainWindowButtons()
 			--Have to use width of 1 since 0 is invalid but you can't tell the diff really
 			Recount.MainWindow[k]:SetWidth(1)
 			Recount.MainWindow[k]:Hide()
-			
 		end
 	end
+	self:ResizeMainWindow()
 end
 
 
@@ -638,7 +687,23 @@ end
 
 function Recount:LoadMainWindowData(DataTable)
 	Recount.MainWindowData=DataTable
-	Recount:SetMainWindowMode(Recount.db.profile.MainWindowMode or 1)
+	local profile = Recount.db.profile
+	local selected = Recount.PendingMode or profile.MainWindowMode
+	local label = Recount.PendingModeName or profile.MainWindowModeName
+	if label then
+		for i, entry in ipairs(DataTable) do
+			if entry[1] == label then
+				selected = i
+				break
+			end
+		end
+	elseif not Recount.PendingMode and Recount.ChiModeIndex and selected >= Recount.ChiModeIndex then
+		selected = selected + 1
+	end
+	Recount:SetMainWindowMode(selected)
+	if not DataTable[selected] and not Recount.HasEnabled then
+		Recount.PendingMode, Recount.PendingModeName = selected, label
+	end
 end
 
 local ConvertName={
@@ -656,13 +721,16 @@ function Recount:GetModeIndex(modestring)
 end
 
 function Recount:SetMainWindowMode(mode)
-	if not mode or mode > #Recount.MainWindowData then
+	if not Recount.MainWindowData[mode] then
 		mode = 1
 	end
 
 	Recount.db.profile.MainWindowMode=mode
+	Recount.PendingMode, Recount.PendingModeName = nil, nil
 	Recount.DetailMode=1
 	local data=Recount.MainWindowData[mode]
+	Recount.db.profile.MainWindowModeName=data[1]
+	if GameTooltip:IsOwned(Recount.MainWindow.TitleClick) then GameTooltip:Hide() end
 	Recount.MainWindow.Title:SetText(data[1])
 	Recount.MainWindow.GetData=data[2]
 	Recount.MainWindow.TooltipFunc=data[3]
@@ -680,7 +748,7 @@ function me:UpdateDetailData()
 		local _, Data=Recount.MainWindow:GetData(dbCombatants[Recount.MainWindow.Selected])
 		local mode=Recount.DetailMode
 
-		if type(Data)=="table" then
+		if type(Data)=="table" and Data[mode] then
 			if type(Data[mode][2])~="function" then
 				Recount:SetupDetailTitles(Recount.MainWindow.Selected,Data[mode][2],Data[mode][3])
 				Recount:FillUpperDetailTable(Data[mode][1])
@@ -831,7 +899,7 @@ function Recount:RefreshMainWindow(datarefresh)
 			lookup[k]=nil
 					
 			for k2,v2 in pairs(dispTable) do
-				if v2[1]==v[4] then
+				if v2[1]==k then
 					table.remove(dispTable,k2)
 					break
 				end
@@ -860,7 +928,7 @@ function Recount:RefreshMainWindow(datarefresh)
 						end
 						
 						if type(lookup[k])=="table" then
-							if Value~=lookup[k][2] then
+							if Value~=lookup[k][2] or PerSec~=lookup[k][5] then
 								lookup[k][1]=k
 								lookup[k][2]=Value
 								lookup[k][3]=v.enClass -- ClassColors[v.enClass]
@@ -950,7 +1018,7 @@ function Recount:RefreshMainWindow(datarefresh)
 		local v=dispTable[i+offset]
 		
 		if v then
-			local percent=100*v[2]/Total
+			local percent=Total > 0 and 100*v[2]/Total or 0
 			if v[5] then
 				if type(v[5])=="number" then
 					PerSec=string_format("%.1f",v[5])
@@ -1101,23 +1169,22 @@ ConvertDataSet["OverallData"] = L["Overall Data"]
 ConvertDataSet["CurrentFightData"]= L["Current Fight"]
 ConvertDataSet["LastFightData"] = L["Last Fight"]
 
-function Recount:ReportData(amount,loc,loc2)
-	local dataMode=Recount.MainWindowData[Recount.db.profile.MainWindowMode]
-	local data=dbCombatants
-	local i
-	local maxValue = 0
-	local reportTable=Recount.MainWindow.DispTableSorted
-	local lookup=Recount.MainWindow.DispTableLookup
-	local Total=0
-	local TotalPerSec=0
-	local Value,PerSec
+function Recount:ReportData(amount,loc,loc2,channel)
+	loc, loc2 = self:ReportDestination(loc, loc2, channel)
+	if not loc then return false end
+	local dataMode = Recount.MainWindowData[Recount.db.profile.MainWindowMode]
+	local data = Recount.db2.combatants
+	local reportTable = {}
+	local Total, TotalPerSec = 0, 0
+	local Value, PerSec
+	if not dataMode then return false end
 
 	local MainWindow_Settings = Recount.db.profile.MainWindow
 
 	if type(data)=="table" then
 		for k,v in pairs(data) do
-			if v and v.type and Recount.db.profile.Filters.Show[v.type]  and not (v.type == "Pet" and Recount.db.profile.MergePets and v.Owner and dbCombatants[v.Owner] and not Recount.db.profile.Filters.Show[dbCombatants[v.Owner].type])  then -- Elsia: Added owner inheritance filtering for pets
-				if v.Fights[Recount.db.profile.CurDataSet] then
+			if v and v.type and Recount.db.profile.Filters.Show[v.type] and not (v.type == "Pet" and Recount.db.profile.MergePets and v.Owner and data[v.Owner] and not Recount.db.profile.Filters.Show[data[v.Owner].type]) then
+				if v.Fights and v.Fights[Recount.db.profile.CurDataSet] then
 					Value,PerSec=dataMode[2](self,v,1) -- Elsia: WotLK evil "this" was here.
 					if Value>0 then
 						if (v.type ~= "Pet" or not Recount.db.profile.MergePets) then -- Elsia: Only add to total if not merging pets.
@@ -1127,27 +1194,21 @@ function Recount:ReportData(amount,loc,loc2)
 							end
 					end
 
-						if type(lookup[k])=="table" then
-							lookup[k][1]=k
-							lookup[k][2]=Value
-							lookup[k][5]=PerSec
-						else
-							lookup[k]={k,Value,v.enClass,v,PerSec} -- Recount.Colors:GetColor("Class",v.enClass)
-							table.insert(reportTable,lookup[k])
-						end
+						reportTable[#reportTable + 1] = {k, Value, v.enClass, v, PerSec}
 					end
 				end
 			end
 		end
 	end
 	
-	if table.maxn(reportTable)>0 then
-		table.sort(reportTable,sortFunc)
-		maxValue=reportTable[1][2] or 0
-	end
+	table.sort(reportTable, sortFunc)
 
 	if type(dataMode[4])=="function" then
-		Total=Recount.MainWindow:SpecialTotal()
+		Total = dataMode[4](Recount.MainWindow)
+	end
+	if #reportTable == 0 or not Total or Total <= 0 then
+		self:Print(L["No data to report."])
+		return false
 	end
 	
 	if type(dataMode[6])=="function" then

@@ -38,6 +38,7 @@ local EditableColors={
 		"Druid",
 		"Hunter",
 		"Mage",
+		"Monk",
 		"Paladin",
 		"Priest",
 		"Rogue",
@@ -55,6 +56,7 @@ local ClassStrings={
 	["DRUID"]=true,
 	["HUNTER"]=true,
 	["MAGE"]=true,
+	["MONK"]=true,
 	["PALADIN"]=true,
 	["PRIEST"]=true,
 	["ROGUE"]=true,
@@ -111,8 +113,9 @@ function Recount:ResetDefaultClassColors()
 			else
 				classcols = RAID_CLASS_COLORS[v]
 			end
-			classcols.a = 1
-			Recount.Colors:SetColor("Class", v, classcols) 
+			if classcols then
+				Recount.Colors:SetColor("Class", v, {r=classcols.r, g=classcols.g, b=classcols.b, a=1})
+			end
 		end
 	end
 	Recount.Colors:SetColor("Bar", "Bar Text", { r = 1, g = 1, b = 1, a = 1})
@@ -230,7 +233,7 @@ function me:CreateClassColorSelection(parent)
 	for k,v in pairs(EditableColors.Bar) do
 		theFrame.Rows[i]=me:CreateColorRow(theFrame)
 		theFrame.Rows[i]:SetRow("Bar",v)
-		theFrame.Rows[i]:SetPoint("TOP",theFrame,"TOP",4,-2-i*14)
+		theFrame.Rows[i]:SetPoint("TOP",theFrame,"TOP",4,-2-i*13)
 		i=i+1
 		if i>16 then
 			return
@@ -244,7 +247,7 @@ function me:CreateClassColorSelection(parent)
 	for k,v in pairs(EditableColors.Class) do
 		theFrame.Rows[i]=me:CreateColorRow(theFrame)
 		theFrame.Rows[i]:SetRow("Class",v)
-		theFrame.Rows[i]:SetPoint("TOP",theFrame,"TOP",4,-2-i*14)
+		theFrame.Rows[i]:SetPoint("TOP",theFrame,"TOP",4,-2-i*13)
 		i=i+1
 		if i>16 then
 			return
@@ -428,8 +431,7 @@ function me:SetupFilterOptions(parent)
 	theFrame.MergePets:SetPoint("TOPLEFT",Filters.Unknown,"BOTTOMLEFT",0,-1)
 	theFrame.MergePets:SetScript("OnClick",function(this) if this:GetChecked() then this:SetChecked(true); Recount.db.profile.MergePets = true; Recount.db.profile.Filters.Show["Pet"]=false else this:SetChecked(false); Recount.db.profile.MergePets = false; Recount.db.profile.Filters.Show["Pet"]=true end me.FilterOptions.Filters.Pet.ShowData:SetChecked(Recount.db.profile.Filters.Show["Pet"]); Recount:FullRefreshMainWindow(); Recount:RefreshMainWindow() end)
 
-	L["Merge Aborbs w/ Heals"] = "Merge Aborbs w/ Heals"
-	theFrame.MergeAbsorbs=me:CreateSavedCheckbox(L["Merge Aborbs w/ Heals"],theFrame,"Data","MergeAbsorbs")
+	theFrame.MergeAbsorbs=me:CreateSavedCheckbox(L["Merge Absorbs with Heals"],theFrame,"Data","MergeAbsorbs")
 	theFrame.MergeAbsorbs:SetPoint("TOPLEFT",theFrame.MergePets,"BOTTOMLEFT",0,2)
 	theFrame.MergeAbsorbs:SetScript("OnClick",function(this) if this:GetChecked() then this:SetChecked(true); Recount.db.profile.MergeAbsorbs = true; else this:SetChecked(false); Recount.db.profile.MergeAbsorbs = false; end Recount:FullRefreshMainWindow(); Recount:RefreshMainWindow() end)
 end
@@ -991,7 +993,8 @@ local ZoneLabels =
 	["party"] = L["Party Instances"],
 	["raid"] = L["Raid Instances"],
 	["pvp"] = L["Battlegrounds"],
-	["arena"] = L["Arenas"]
+	["arena"] = L["Arenas"],
+	["scenario"] = L["Scenario Instances"]
 }
 
 local GroupLabels =
@@ -1003,7 +1006,7 @@ local GroupLabels =
 
 local ZoneOrder = 
 {
-	"none", "party", "raid", "pvp", "arena"
+	"none", "party", "raid", "pvp", "arena", "scenario"
 }
 
 function me:SetupMiscOptions(parent)
@@ -1035,30 +1038,41 @@ function me:SetupMiscOptions(parent)
 	theFrame.Title2:SetPoint("TOP",theFrame,"TOP",0,-45)
 
 	local i = 0
-	for _,k in pairs(ZoneOrder) do
+	for _,k in ipairs(ZoneOrder) do
 		theFrame[k]=me:CreateSavedCheckbox(ZoneLabels[k],theFrame,"Data",k)
-		theFrame[k]:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*16)
-		theFrame[k]:SetScript("OnClick",function(this) if this:GetChecked() then this:SetChecked(true); Recount.db.profile.ZoneFilters[k] = true; local _,inst=IsInInstance(); Recount:SetZoneFilter(inst); Recount:RefreshMainWindow(); else this:SetChecked(false); Recount.db.profile.ZoneFilters[k] = false; local _,inst=IsInInstance(); Recount:SetZoneFilter(inst); Recount:RefreshMainWindow() end end)
+		theFrame[k]:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*15)
+		theFrame[k]:SetScript("OnClick",function(this)
+			Recount.db.profile.ZoneFilters[k] = not not this:GetChecked()
+			Recount:UpdateZoneGroupFilter()
+			Recount:RefreshMainWindow()
+		end)
 		i = i+1
 	end
 
 	for k,v in ipairs(GroupLabels) do
 		theFrame[k]=me:CreateSavedCheckbox(v,theFrame,"Data",k)
-		theFrame[k]:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*16)
-		theFrame[k]:SetScript("OnClick",function(this) if this:GetChecked() then this:SetChecked(true); Recount.db.profile.GroupFilters[k] = true; Recount:UpdateZoneGroupFilter(); Recount:RefreshMainWindow(); else this:SetChecked(false); Recount.db.profile.GroupFilters[k] = false; Recount:UpdateZoneGroupFilter(); Recount:RefreshMainWindow() end end)
+		theFrame[k]:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*15)
+		theFrame[k]:SetScript("OnClick",function(this)
+			Recount.db.profile.GroupFilters[k] = not not this:GetChecked()
+			Recount:UpdateZoneGroupFilter()
+			Recount:RefreshMainWindow()
+		end)
 		i = i+1
 	end
 
 
 	theFrame.GlobalData=me:CreateSavedCheckbox(L["Global Data Collection"],theFrame,"Data","GlobalData")
-	theFrame.GlobalData:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*16-3)
+	theFrame.GlobalData:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*15-3)
 	theFrame.GlobalData:SetScript("OnClick",function(this) Recount:SetGlobalDataCollect(this:GetChecked()) end)
 
 	i = i+1
 	
 	theFrame.HideCollect=me:CreateSavedCheckbox(L["Hide When Not Collecting"],theFrame,"Data","HideCollect")
-	theFrame.HideCollect:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*16-6)
-	theFrame.HideCollect:SetScript("OnClick",function(this) if this:GetChecked() then this:SetChecked(true); Recount.db.profile.HideCollect = true; local _,inst=IsInInstance(); Recount:SetZoneFilter(inst) else this:SetChecked(false); Recount.db.profile.HideCollect = false; local _,inst=IsInInstance(); Recount:SetZoneFilter(inst) end end)
+	theFrame.HideCollect:SetPoint("TOPLEFT",theFrame,"TOPLEFT",10,-59-i*15-6)
+	theFrame.HideCollect:SetScript("OnClick",function(this)
+		Recount.db.profile.HideCollect = not not this:GetChecked()
+		Recount:UpdateZoneGroupFilter()
+	end)
 
 end
 
@@ -1490,10 +1504,10 @@ end
 
 function me:SaveFilterConfig()
 	for k, v in pairs(me.FilterOptions.Filters) do
-		Recount.db.profile.Filters.Show[k]=v.ShowData:GetChecked()==1
-		Recount.db.profile.Filters.Data[k]=v.RecordData:GetChecked()==1
-		Recount.db.profile.Filters.TimeData[k]=v.RecordTime:GetChecked()==1
-		Recount.db.profile.Filters.TrackDeaths[k]=v.TrackDeaths:GetChecked()==1
+		Recount.db.profile.Filters.Show[k]=not not v.ShowData:GetChecked()
+		Recount.db.profile.Filters.Data[k]=not not v.RecordData:GetChecked()
+		Recount.db.profile.Filters.TimeData[k]=not not v.RecordTime:GetChecked()
+		Recount.db.profile.Filters.TrackDeaths[k]=not not v.TrackDeaths:GetChecked()
 	end
 	Recount:IsTimeDataActive()
 	Recount:FullRefreshMainWindow()
@@ -1549,10 +1563,7 @@ function Recount:SetGlobalDataCollect(checked)
 	    end
 	    Recount.db.profile.GlobalDataCollect = true
 
-	    if Recount.db.profile.HideCollect then
-	       Recount.MainWindow:Show()
-	       Recount:RefreshMainWindow()
-	    end
+	    Recount:UpdateZoneGroupFilter()
 	 else
 	    if this then
 	       this:SetChecked(false)

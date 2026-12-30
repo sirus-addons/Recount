@@ -61,8 +61,10 @@ function Colors:GetColor(Branch,Name)
 			else
 				classcol = RAID_CLASS_COLORS[Name]
 			end
-			classcol.a = 1
-			return classcol
+			if classcol then
+				return {r=classcol.r, g=classcol.g, b=classcol.b, a=1}
+			end
+			return Recount.db.profile.Colors.Class.UNKNOWN
 		end
 	elseif Branch=="Realtime" then
 		if not Recount.db.profile.Colors[Branch][Name] then

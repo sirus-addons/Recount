@@ -58,7 +58,7 @@ function Recount:SetZoneGroupFilter(instanceType,groupType)
 		end
 		Recount.CurrentDataCollect = true
 	else
-		if Recount.db.profile.HideCollect and Recount.MainWindow:IsShown() or not Recount.db.profile.GlobalDataCollect then
+		if Recount.db.profile.HideCollect and Recount.MainWindow:IsShown() then
 			Recount.MainWindow:Hide()
 		end
 		Recount.CurrentDataCollect = false
@@ -86,7 +86,7 @@ function Recount:UpdateZoneGroupFilter()
 			instanceType = "pvp"
 		end
 	end
-	if not UnitIsGhost(Recount.PlayerName) then Recount:SetZoneGroupFilter(instanceType, groupType) end -- Use zone-based filters.
+	if not UnitIsGhost("player") then Recount:SetZoneGroupFilter(instanceType, groupType) end
 end
 
 function Recount:GetGroupState(groupType)

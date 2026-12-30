@@ -211,37 +211,31 @@ DetailTitles.Network={
 	BotAmount = L["Messages"]
 }
 
-function Recount:MergedPetDamageDPS(data,fight)
-	if not data or not data.Fights or not data.Fights[fight] then return 0,0 end
-	local PetAmount=0
-	local PetTime=0
-	local Time=data.Fights[fight].ActiveTime or 0
+local function MergedTotal(data, fight, field, includeAbsorbs)
+	local stats = data and data.Fights and data.Fights[fight]
+	if not stats then return 0, 0 end
+	local total = stats[field] or 0
+	local duration = stats.ActiveTime or 0
+	if includeAbsorbs then total = total + (stats.Absorbs or 0) end
 	if Recount.db.profile.MergePets and data.Pet then
-		for v,k in pairs(data.Pet) do
-			if dbCombatants[k] and dbCombatants[k].Fights and dbCombatants[k].Fights[fight] then
-				if dbCombatants[k].Fights[fight].Damage and dbCombatants[k].Fights[fight].Damage > 0 then -- Ignore pets which didn't do any damage like non-damage totems or idle pets.
-					PetAmount=PetAmount + (dbCombatants[k].Fights[fight].Damage or 0)
-					if (dbCombatants[k].Fights[fight].ActiveTime or 0) > PetTime then
-						PetTime = dbCombatants[k].Fights[fight].ActiveTime
---					PetTime=PetTime + (dbCombatants[k].Fights[fight].ActiveTime or 0)
-					end
+		for _, name in pairs(data.Pet) do
+			local pet = dbCombatants[name]
+			local petStats = pet and pet.Fights and pet.Fights[fight]
+			if petStats then
+				local amount = petStats[field] or 0
+				if includeAbsorbs then amount = amount + (petStats.Absorbs or 0) end
+				if amount > 0 then
+					total = total + amount
+					duration = math.max(duration, petStats.ActiveTime or 0)
 				end
 			end
 		end
-		if Time<PetTime then
-			Time=PetTime
-		end
 	end
-	
-	local damage = data.Fights[fight].Damage or 0
-	
-	if Time == 0 then
-		damage = 0
-		PetAmount = 0
-		Time = Epsilon
-	end
-	
-	return (damage + PetAmount), (damage + PetAmount)/Time
+	return total, duration > 0 and total / duration or 0
+end
+
+function Recount:MergedPetDamageDPS(data, fight)
+	return MergedTotal(data, fight, "Damage")
 end
 
 local DataModes={}
@@ -288,41 +282,8 @@ function DataModes:DamageTakenReturner(data, num)
 	return (data.Fights[Recount.db.profile.CurDataSet].DamageTaken or 0), {{data.Fights[Recount.db.profile.CurDataSet].WhoDamaged," "..L["Took Damage From"],DetailTitles.DamagedWho}}
 end
 
-function Recount:MergedPetHealingDPS(data,fight)
-	if not data or not data.Fights or not data.Fights[fight] then return 0,0 end
-	local PetAmount=0
-	local PetTime=0
-	local Time=data.Fights[fight].ActiveTime or 0
-	if Recount.db.profile.MergePets and data.Pet then
-		for v,k in pairs(data.Pet) do
-			if dbCombatants[k] and dbCombatants[k].Fights and dbCombatants[k].Fights[fight] then
-				if dbCombatants[k].Fights[fight].Healing and dbCombatants[k].Fights[fight].Healing > 0 then -- Ignore pets which didn't do any healing like non-healing totems or idle pets.
-					PetAmount=PetAmount + (dbCombatants[k].Fights[fight].Healing or 0)
-					if (dbCombatants[k].Fights[fight].ActiveTime or 0) > PetTime then
-						PetTime = dbCombatants[k].Fights[fight].ActiveTime
---					PetTime=PetTime + (dbCombatants[k].Fights[fight].ActiveTime or 0)
-					end
-				end
-			end
-		end
-		if Time<PetTime then
-			Time=PetTime
-		end
-	end
-	
-	local healing = data.Fights[fight].Healing or 0
-
-	if Recount.db.profile.MergeAbsorbs then
-		healing = healing + (data.Fights[fight].Absorbs or 0)
-	end
-	
-	if Time == 0 then
-		healing = 0
-		PetAmount = 0
-		Time = Epsilon
-	end
-	
-	return (healing + PetAmount), (healing + PetAmount)/Time
+function Recount:MergedPetHealingDPS(data, fight)
+	return MergedTotal(data, fight, "Healing", Recount.db.profile.MergeAbsorbs)
 end
 
 function DataModes:HealingReturner(data, num)
@@ -396,10 +357,11 @@ end
 
 function DataModes:Absorbs(data, num)
 	if not data then return 0, 0 end
+	local amount, rate = MergedTotal(data, Recount.db.profile.CurDataSet, "Absorbs")
 	if num==1 then
-		return (data.Fights[Recount.db.profile.CurDataSet].Absorbs or 0), (data.Fights[Recount.db.profile.CurDataSet].Absorbs or 0)/((data.Fights[Recount.db.profile.CurDataSet].ActiveTime or 0) + Epsilon)
+		return amount, rate
 	else
-		return (data.Fights[Recount.db.profile.CurDataSet].Absorbs or 0), {{data.Fights[Recount.db.profile.CurDataSet].Absorbed,L["'s Absorbs"],DetailTitles.Absorbed},{data.Fights[Recount.db.profile.CurDataSet].ShieldedWho," "..L["Shielded Who"],DetailTitles.ShieldedWho},{data.Fights[Recount.db.profile.CurDataSet].ShieldDamagedBy," "..L["Took Damage From"],DetailTitles.ShieldDamagedBy}}
+		return amount, {{data.Fights[Recount.db.profile.CurDataSet].Absorbed,L["'s Absorbs"],DetailTitles.Absorbed},{data.Fights[Recount.db.profile.CurDataSet].ShieldedWho," "..L["Shielded Who"],DetailTitles.ShieldedWho},{data.Fights[Recount.db.profile.CurDataSet].ShieldDamagedBy," "..L["Took Damage From"],DetailTitles.ShieldDamagedBy}}
 	end
 end
 
@@ -637,10 +599,11 @@ local MainWindowModes={
 function Recount:AddModeTooltip(lname,modefunc,toolfunc,...)
 	tinsert(MainWindowModes,{lname,modefunc,toolfunc,...})
 	Recount:SetupMainWindow()
+	return #MainWindowModes
 end
 
 function Recount:SetupMainWindow()
-	if Recount.LoadMainWindowData then -- If we add modes early no need to inform the main window, it will get set up later.
+	if Recount.MainWindow and Recount.LoadMainWindowData then
 		Recount:LoadMainWindowData(MainWindowModes)
 	end
 end
